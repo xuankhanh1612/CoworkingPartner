@@ -728,11 +728,12 @@ export function AvatarStudio({
         </div>
       )}
 
-      {/* Quick toolbar beneath avatar: the toggle sits on its own line above the
-          action rows so the camera and partner panels mirror each other */}
+      {/* Quick toolbar beneath avatar: "Turn off avatar" shares the first row
+          with the character buttons, and the camera controls sit on the row
+          beneath them to mirror the partner panel's button set */}
       <div className={`avatar-quick-bar ${isCompact ? 'avatar-quick-bar--compact' : ''}`}>
-        {onToggleEnabled && (
-          <div className="avatar-toggle-row">
+        <div className="avatar-primary-row">
+          {onToggleEnabled && (
             <button
               type="button"
               className={`avatar-action-btn avatar-toggle-btn ${!enabled ? 'avatar-action-btn--active' : ''}`}
@@ -742,38 +743,10 @@ export function AvatarStudio({
               {enabled ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
               <span>{enabled ? t.turnOffAvatar : t.turnOnAvatar}</span>
             </button>
-          </div>
-        )}
+          )}
 
-        {enabled && (
-          <div className="avatar-action-row">
-            <button
-              type="button"
-              className={`avatar-action-btn ${cameraActive ? 'avatar-action-btn--active' : ''}`}
-              disabled={!cameraActive && loadState !== 'ready'}
-              onClick={toggleCamera}
-            >
-              {cameraActive ? <CameraOffIcon size={15} /> : <CameraIcon size={15} />}
-              <span>{cameraActive ? t.stopCamera : t.startCamera}</span>
-            </button>
-
-            {cameraActive && (
-              <button
-                type="button"
-                className="avatar-action-btn"
-                disabled={!tracking}
-                onClick={handleCalibrate}
-                title={calibrated ? t.calibrated : t.calibrateHint}
-              >
-                <CalibrateIcon size={15} />
-                <span>{t.calibrate}</span>
-              </button>
-            )}
-          </div>
-        )}
-
-        {enabled && !isCompact && (
-          <div className="avatar-action-row">
+          {enabled && !isCompact && (
+            <>
             <button
               type="button"
               className={`avatar-action-btn ${source.kind === 'sample' ? 'avatar-action-btn--active' : ''}`}
@@ -828,7 +801,39 @@ export function AvatarStudio({
             >
               <span>{t.partnerMale}</span>
             </button>
+            </>
+          )}
+        </div>
 
+        {enabled && (
+          <div className="avatar-action-row">
+            <button
+              type="button"
+              className={`avatar-action-btn ${cameraActive ? 'avatar-action-btn--active' : ''}`}
+              disabled={!cameraActive && loadState !== 'ready'}
+              onClick={toggleCamera}
+            >
+              {cameraActive ? <CameraOffIcon size={15} /> : <CameraIcon size={15} />}
+              <span>{cameraActive ? t.stopCamera : t.startCamera}</span>
+            </button>
+
+            {cameraActive && (
+              <button
+                type="button"
+                className="avatar-action-btn"
+                disabled={!tracking}
+                onClick={handleCalibrate}
+                title={calibrated ? t.calibrated : t.calibrateHint}
+              >
+                <CalibrateIcon size={15} />
+                <span>{t.calibrate}</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {enabled && !isCompact && (
+          <div className="avatar-action-row">
             <button
               type="button"
               className={`avatar-action-btn ${effectsOpen ? 'avatar-action-btn--active' : ''}`}
