@@ -158,20 +158,9 @@ export function SetupStage({
           </div>
         </div>
 
-        {/* Dual-avatar studio preview: You (camera tracking) + Partner (AI Inochi2D / VRM / Mesh) */}
+        {/* Dual-avatar studio preview: AI Partner (left / first on mobile) + You (camera tracking) */}
         <div className="dual-setup-grid">
-          <div className="dual-avatar-slot">
-            <AvatarStudio
-              t={t}
-              title={t.youAvatarTitle}
-              config={avatarConfig}
-              onConfigChange={onAvatarConfigChange}
-              enabled={userAvatarEnabled}
-              onToggleEnabled={onToggleUserAvatar}
-              variant="studio"
-            />
-          </div>
-          <div className="dual-avatar-slot">
+          <div className="dual-avatar-slot dual-avatar-slot--partner">
             <PartnerAvatar
               t={t}
               source={partnerSource}
@@ -185,6 +174,17 @@ export function SetupStage({
               onExpressionChange={onPartnerExpressionChange}
               speaking={false}
               variant="setup"
+            />
+          </div>
+          <div className="dual-avatar-slot dual-avatar-slot--user">
+            <AvatarStudio
+              t={t}
+              title={t.youAvatarTitle}
+              config={avatarConfig}
+              onConfigChange={onAvatarConfigChange}
+              enabled={userAvatarEnabled}
+              onToggleEnabled={onToggleUserAvatar}
+              variant="studio"
             />
           </div>
         </div>
