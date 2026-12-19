@@ -19,7 +19,7 @@ import {
   type PinnedFrame,
 } from '../lib/recapMarkdown.js';
 import { CropMarks } from './CropMarks.tsx';
-import { CheckIcon, CloseIcon, CopyIcon, CoWorkingIcon, DownloadIcon } from './Icons.tsx';
+import { CheckIcon, CloseIcon, CopyIcon, CoWorkingIcon, DownloadIcon, KeyIcon } from './Icons.tsx';
 import { LanguageToggle } from './LanguageToggle.tsx';
 
 export interface PostStageProps {
@@ -35,6 +35,8 @@ export interface PostStageProps {
   onLanguageChange: (language: LanguageCode) => void;
   onRetryRecap: () => void;
   onNewSession: () => void;
+  hasApiKey: boolean;
+  onOpenApiKeyModal: () => void;
 }
 
 export function PostStage({
@@ -50,6 +52,8 @@ export function PostStage({
   onLanguageChange,
   onRetryRecap,
   onNewSession,
+  hasApiKey,
+  onOpenApiKeyModal,
 }: PostStageProps) {
   const base = getTranslations(language);
   const [copied, setCopied] = useState(false);
@@ -152,6 +156,25 @@ export function PostStage({
 
           <button
             type="button"
+            className={`header-key-btn ${hasApiKey ? 'header-key-btn--added' : 'header-key-btn--missing'}`}
+            aria-haspopup="dialog"
+            onClick={onOpenApiKeyModal}
+          >
+            {hasApiKey ? (
+              <>
+                <span className="header-key-dot" aria-hidden="true" />
+                <span>{t.apiKey}</span>
+              </>
+            ) : (
+              <>
+                <KeyIcon size={16} />
+                <span>{t.addApiKey}</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
             className="btn-secondary post-copy-btn"
             disabled={recapLoading}
             onClick={handleCopyTakeaways}
@@ -169,7 +192,7 @@ export function PostStage({
             <span>{t.sessionRecap}</span>
           </span>
           <span className="model-badge">
-            {t.recapBadge} {FREE_AI_LABEL}
+            {t.recapBadge} {hasApiKey ? t.keyModalTitleConnected : FREE_AI_LABEL}
           </span>
         </div>
 
@@ -252,7 +275,7 @@ export function PostStage({
           {recapLoading ? (
             <div className="recap-loading" aria-live="polite">
               <p className="recap-loading-label">
-                {t.generatingTakeaways} {FREE_AI_LABEL}…
+                {t.generatingTakeaways} {hasApiKey ? t.keyModalTitleConnected : FREE_AI_LABEL}…
               </p>
               <div className="recap-loading-lines" aria-hidden="true">
                 <div className="recap-line-track">

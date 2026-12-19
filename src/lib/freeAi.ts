@@ -8,6 +8,8 @@
 
 import type { LiveExpression } from 'mesh-avatar';
 import type { TranscriptEntry } from './captions.js';
+import { generateGeminiText, GeminiRestError } from './geminiRest.ts';
+import { getUserApiKey } from './userApiKey.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './languages.js';
 import type { FocusId } from './voices.js';
 
@@ -16,7 +18,7 @@ export const FREE_AI_MODEL = 'openai-fast';
 export const FREE_AI_TIMEOUT_MS = 30_000;
 export const FREE_AI_LABEL = 'Free AI (Gemini Nano / Pollinations)';
 
-export type FreeAiEngineKind = 'gemini-nano' | 'pollinations' | 'local';
+export type FreeAiEngineKind = 'gemini-key' | 'gemini-nano' | 'pollinations' | 'local';
 export type PartnerEmotion =
   | 'happy'
   | 'sad'
@@ -206,7 +208,42 @@ function sanitizePollinationsError(status: number, body: string): Error {
   return new Error(`free AI HTTP ${status}`);
 }
 
+export async function freeAiCompleteDetailed(
+  system: string,
+  prompt: string,
+  signal?: AbortSignal,
+  apiKey?: string,
+): Promise<{ text: string; engine: 'gemini-key' | 'pollinations' }> {
+  // Optional smarter mode: when the user saved their own Gemini key, try the
+  // Gemini REST API first and fall back to keyless Free AI on quota/network issues.
+  const key = (apiKey || '').trim();
+  if (key) {
+    try {
+      const text = await generateGeminiText({ apiKey: key, prompt, system, signal });
+      return { text, engine: 'gemini-key' };
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (err instanceof GeminiRestError && err.invalidKey) {
+        throw new Error(`GEMINI_KEY_INVALID:${err.message}`);
+      }
+      // Quota, model or transient failure: keep going with keyless Free AI.
+    }
+  }
+  const text = await freeAiPollinationsComplete(system, prompt, signal);
+  return { text, engine: 'pollinations' };
+}
+
 export async function freeAiComplete(
+  system: string,
+  prompt: string,
+  signal?: AbortSignal,
+  apiKey?: string,
+): Promise<string> {
+  const { text } = await freeAiCompleteDetailed(system, prompt, signal, apiKey);
+  return text;
+}
+
+async function freeAiPollinationsComplete(
   system: string,
   prompt: string,
   signal?: AbortSignal,
@@ -336,7 +373,24 @@ export async function freeAiChatReply(params: {
     ? `${turns} | User: ${input} | Assistant:`
     : `User: ${input} | Assistant:`;
 
-  // 1. Prefer Chrome built-in Gemini Nano (free, local, zero latency)
+  const apiKey = getUserApiKey();
+
+  // 1. Smarter mode: the user's own Gemini key answers first.
+  if (apiKey) {
+    try {
+      const raw = await generateGeminiText({ apiKey, prompt, system, signal });
+      const parsed = parseEmotionTaggedReply(raw);
+      return { ...parsed, engine: 'gemini-key' };
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      if (err instanceof GeminiRestError && err.invalidKey) {
+        throw new Error(`GEMINI_KEY_INVALID:${err.message}`);
+      }
+      // Quota or transient failure: fall back to keyless AI below.
+    }
+  }
+
+  // 2. Prefer Chrome built-in Gemini Nano (free, local, zero latency)
   if (await isGeminiNanoReady()) {
     try {
       const raw = await completeWithGeminiNano(system, prompt, language);
@@ -347,7 +401,7 @@ export async function freeAiChatReply(params: {
     }
   }
 
-  // 2. Call Pollinations anonymous free text API
+  // 3. Call Pollinations anonymous free text API
   const raw = await freeAiComplete(system, prompt, signal);
   const parsed = parseEmotionTaggedReply(raw);
   return { ...parsed, engine: 'pollinations' };
@@ -409,9 +463,17 @@ export async function generateFreeRecap(params: {
         ? `Bạn tóm tắt phiên làm việc (${focus}). Xuất ra 3 đến 5 ý chính ngắn gọn bằng tiếng Việt, phân tách bằng dấu " | ". Không dùng markdown hay dấu đầu dòng.`
         : `You summarize co-working sessions (${focus}) in ${lang.englishName} (${lang.nativeName}). Output 3 to 5 concise key takeaways separated by " | ". No bullets or markdown.`;
 
+  const apiKey = getUserApiKey();
   try {
     let raw = '';
-    if (await isGeminiNanoReady()) {
+    if (apiKey) {
+      try {
+        raw = await generateGeminiText({ apiKey, prompt: compact, system, signal });
+      } catch (err) {
+        if (signal?.aborted) throw err;
+        raw = await freeAiComplete(system, compact, signal);
+      }
+    } else if (await isGeminiNanoReady()) {
       raw = await completeWithGeminiNano(system, compact, code);
     } else {
       raw = await freeAiComplete(system, compact, signal);

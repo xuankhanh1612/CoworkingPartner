@@ -6006,6 +6006,128 @@ input {
   letter-spacing: var(--tracking-display);
 }
 
+/* Optional API key: manual key input in the dialog + smart badge state */
+.header-key-btn--added {
+  border-color: var(--success-line);
+  background-color: transparent;
+  color: var(--text-primary);
+}
+
+.free-ai-status-badge--smart {
+  border-color: var(--accent-line);
+  color: var(--text-primary);
+}
+
+.free-ai-status-badge--smart .header-key-dot {
+  background-color: var(--accent);
+}
+
+.key-modal-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  margin-top: var(--space-2xs);
+  width: 100%;
+}
+
+.key-modal-label {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.key-modal-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2xs);
+  width: 100%;
+}
+
+.key-modal-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--field);
+  border-radius: var(--radius);
+  background-color: var(--surface-well);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+}
+
+.key-modal-input::placeholder {
+  color: var(--text-muted);
+}
+
+.key-modal-input:focus,
+.key-modal-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--field);
+}
+
+.key-modal-reveal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--control-h);
+  height: var(--control-h);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.key-modal-reveal:hover {
+  background-color: var(--surface-pill);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.key-modal-error {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--danger);
+}
+
+.key-modal-privacy {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.key-modal-picker-btn,
+.key-modal-remove-btn {
+  height: var(--control-h);
+  padding: 0 var(--space-md);
+}
+
+/* Dual-avatar quick bars: "Turn off avatar" sits on its own line above each
+   panel's action buttons, so the camera and partner panels stay symmetrical. */
+.avatar-toggle-row {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.avatar-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.avatar-action-row:empty {
+  display: none;
+}
+
 /* Responsive: phone, tablet, laptop */
 @media (max-width: 64rem) {
   .setup-stage-card,
@@ -6386,6 +6508,14 @@ input {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-2xs);
+  }
+
+  .avatar-toggle-row {
+    grid-column: 1 / -1;
+  }
+
+  .avatar-action-row {
+    display: contents;
   }
 
   .avatar-quick-bar .avatar-action-btn,

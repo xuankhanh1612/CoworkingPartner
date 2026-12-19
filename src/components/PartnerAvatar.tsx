@@ -389,18 +389,20 @@ export function PartnerAvatar({
 
       {/* Controls row directly beneath partner avatar, ALWAYS containing its own Off/On button */}
       <div className={`avatar-quick-bar ${isCompact ? 'avatar-quick-bar--compact' : ''}`}>
-        <button
-          type="button"
-          className={`avatar-action-btn avatar-toggle-btn ${!enabled ? 'avatar-action-btn--active' : ''}`}
-          aria-pressed={!enabled}
-          onClick={onToggleEnabled}
-        >
-          {enabled ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
-          <span>{enabled ? t.turnOffAvatar : t.turnOnAvatar}</span>
-        </button>
+        <div className="avatar-toggle-row">
+          <button
+            type="button"
+            className={`avatar-action-btn avatar-toggle-btn ${!enabled ? 'avatar-action-btn--active' : ''}`}
+            aria-pressed={!enabled}
+            onClick={onToggleEnabled}
+          >
+            {enabled ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
+            <span>{enabled ? t.turnOffAvatar : t.turnOnAvatar}</span>
+          </button>
+        </div>
 
         {showControls && (
-          <>
+          <div className="avatar-action-row">
             {onStopSpeaking && speaking ? (
               <button
                 type="button"
@@ -485,7 +487,7 @@ export function PartnerAvatar({
                 </button>
               </>
             )}
-          </>
+          </div>
         )}
 
         <input

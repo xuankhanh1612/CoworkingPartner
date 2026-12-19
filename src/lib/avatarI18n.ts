@@ -171,6 +171,22 @@ export interface TranslationCatalog {
   micStartHint: string;
   micStopHint: string;
   partnerAka: string;
+  apiKey: string;
+  addApiKey: string;
+  selectApiKey: string;
+  changeApiKey: string;
+  keyModalTitleConnected: string;
+  keyModalTitleMissing: string;
+  smartAiBadge: string;
+  keyModalOptional: string;
+  keyModalPrivacy: string;
+  keyModalSave: string;
+  keyModalSaving: string;
+  keyModalRemoveKey: string;
+  keyModalInvalid: string;
+  keyModalVerifyInvalid: string;
+  keyModalGetKey: string;
+  keyModalToggleVisibility: string;
   partnerMidori: string;
   partnerLeafBoy: string;
   partnerMale: string;
@@ -219,6 +235,22 @@ type AvatarExtras = Omit<
   | 'downloadNotes'
   | 'downloadImage'
   | 'close'
+  | 'apiKey'
+  | 'addApiKey'
+  | 'selectApiKey'
+  | 'changeApiKey'
+  | 'keyModalTitleConnected'
+  | 'keyModalTitleMissing'
+  | 'smartAiBadge'
+  | 'keyModalOptional'
+  | 'keyModalPrivacy'
+  | 'keyModalSave'
+  | 'keyModalSaving'
+  | 'keyModalRemoveKey'
+  | 'keyModalInvalid'
+  | 'keyModalVerifyInvalid'
+  | 'keyModalGetKey'
+  | 'keyModalToggleVisibility'
   | 'snapshotCount'
   | 'durationLessThanMin'
   | 'durationMinutes'
@@ -669,6 +701,22 @@ export function getTranslationCatalog(languageCode: LanguageCode): TranslationCa
     downloadNotes: base.downloadNotes,
     downloadImage: base.downloadImage,
     close: base.close,
+    apiKey: base.apiKey,
+    addApiKey: base.addApiKey,
+    selectApiKey: base.selectApiKey,
+    changeApiKey: base.changeApiKey,
+    keyModalTitleConnected: base.keyModalTitleConnected,
+    keyModalTitleMissing: base.keyModalTitleMissing,
+    smartAiBadge: base.smartAiBadge,
+    keyModalOptional: base.keyModalOptional,
+    keyModalPrivacy: base.keyModalPrivacy,
+    keyModalSave: base.keyModalSave,
+    keyModalSaving: base.keyModalSaving,
+    keyModalRemoveKey: base.keyModalRemoveKey,
+    keyModalInvalid: base.keyModalInvalid,
+    keyModalVerifyInvalid: base.keyModalVerifyInvalid,
+    keyModalGetKey: base.keyModalGetKey,
+    keyModalToggleVisibility: base.keyModalToggleVisibility,
     snapshotCount: (n: number) =>
       n === 1 ? base.snapshotSingle : formatMessage(base.snapshotPlural, { count: n }),
     durationLessThanMin: base.durationLtOneMin,

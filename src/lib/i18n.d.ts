@@ -98,6 +98,16 @@ export interface TranslationStrings {
   keyModalStandaloneSecrets: string;
   keyModalStandaloneOr: string;
   selectApiKey: string;
+  smartAiBadge: string;
+  keyModalOptional: string;
+  keyModalPrivacy: string;
+  keyModalSave: string;
+  keyModalSaving: string;
+  keyModalRemoveKey: string;
+  keyModalInvalid: string;
+  keyModalVerifyInvalid: string;
+  keyModalGetKey: string;
+  keyModalToggleVisibility: string;
   recapKeyErrorPicker: string;
   recapKeyErrorSelected: string;
   recapGenericError: string;

@@ -5,7 +5,8 @@
 // Proactive Co-Creator pure logic + keyless free AI integration (zero AI API key).
 // Strictly excludes cryptocurrency / Solana / USDC / USDT / Pump.fun / Raydium rails.
 
-import { FREE_AI_TIMEOUT_MS, freeAiComplete, type FreeAiEngineKind } from './freeAi.ts';
+import { FREE_AI_TIMEOUT_MS, freeAiCompleteDetailed, type FreeAiEngineKind } from './freeAi.ts';
+import { getUserApiKey } from './userApiKey.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './languages.js';
 
 export type CoCreatorMode = 'image' | 'story' | 'video' | 'game-portal';
@@ -642,11 +643,11 @@ async function completeWithFreeAi(
   prompt: string,
   signal?: AbortSignal,
   timeoutMs = Math.min(FREE_AI_TIMEOUT_MS, 18_000),
-): Promise<string> {
+): Promise<{ text: string; engine: FreeAiEngineKind }> {
   const timeoutSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
     : AbortSignal.timeout(timeoutMs);
-  return freeAiComplete(system, prompt, timeoutSignal);
+  return freeAiCompleteDetailed(system, prompt, timeoutSignal, getUserApiKey());
 }
 
 export async function analyzePromptWithFreeAi(params: {
@@ -674,7 +675,7 @@ export async function analyzePromptWithFreeAi(params: {
   ].join(' ');
 
   try {
-    const raw = await completeWithFreeAi(
+    const { text: raw, engine } = await completeWithFreeAi(
       system,
       `Mode: ${mode} | Proactiveness: ${proactiveness} | Brief: ${cleanPrompt}`,
       signal,
@@ -725,7 +726,7 @@ export async function analyzePromptWithFreeAi(params: {
           : [],
       }));
 
-      return { belief, clarifications, engine: 'pollinations' };
+      return { belief, clarifications, engine };
     }
   } catch {
     // Fall back cleanly to deterministic local analysis so the workspace always responds.
@@ -764,7 +765,7 @@ export async function generateFreeCoCreatorAdvice(params: {
   ].join(' ');
 
   try {
-    const raw = await completeWithFreeAi(
+    const { text: raw, engine } = await completeWithFreeAi(
       system,
       `Mode: ${mode} | Brief: ${cleanPrompt} | Entities: ${belief.entities.map((e) => e.name).join(', ')} | Answers: ${qaLines || 'none'}`,
       signal,
@@ -795,7 +796,7 @@ export async function generateFreeCoCreatorAdvice(params: {
         nextSteps: Array.isArray(parsed.nextSteps)
           ? parsed.nextSteps.slice(0, 3).map((item) => sanitizeNoCryptoText(String(item))).filter(Boolean)
           : [],
-        engine: 'pollinations',
+        engine,
         generatedAt: new Date().toISOString(),
       };
     }
@@ -830,14 +831,14 @@ export async function refineBriefWithFreeAi(params: {
   ].join(' ');
 
   try {
-    const raw = await completeWithFreeAi(
+    const { text: raw, engine } = await completeWithFreeAi(
       system,
       `Mode: ${mode} | Original: ${cleanPrompt} | Clarifications: ${answers || 'none'} | Graph: ${belief.entities.map((e) => e.name).join(', ')}`,
       signal,
     );
     const cleaned = sanitizeNoCryptoText(raw);
     if (cleaned.length >= 24) {
-      return { text: cleaned, engine: 'pollinations' };
+      return { text: cleaned, engine };
     }
   } catch {
     // Fall back to deterministic structured brief.
