@@ -6239,6 +6239,10 @@ input {
 }
 
 @media (max-width: 30rem) {
+  .avatar-quick-bar > .avatar-action-row > .avatar-action-btn {
+    flex: 1 1 6.5rem;
+  }
+
   .cc-sync-strip {
     padding: var(--s-2);
   }
@@ -6351,12 +6355,17 @@ input {
   padding: 0 var(--space-md);
 }
 
-/* Dual-avatar quick bars: "Turn off avatar" sits on its own line above each
-   panel's action buttons, so the camera and partner panels stay symmetrical. */
-.avatar-toggle-row {
+/* Dual-avatar quick bars: "Turn off avatar" shares the first line with the
+   character buttons in both panels, and the camera (start / calibrate) and
+   partner (speak / upload) controls flow onto the row beneath it, so the two
+   columns stay symmetrical. */
+.avatar-primary-row {
   flex-basis: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
 }
 
 .avatar-action-row {
@@ -6369,6 +6378,28 @@ input {
 
 .avatar-action-row:empty {
   display: none;
+}
+
+/* Below 40rem the quick bars become a three-column grid. The primary row
+   (toggle + character buttons) flows into those cells, and each follow-up
+   action row spans the full width below it with its controls sharing the line,
+   so the camera and partner panels keep the same two-row symmetry. */
+@media (max-width: 40rem) {
+  .avatar-primary-row {
+    display: contents;
+  }
+
+  .avatar-quick-bar > .avatar-action-row {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 1 / -1;
+    gap: var(--space-2xs);
+  }
+
+  .avatar-quick-bar > .avatar-action-row > .avatar-action-btn {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
 }
 
 /* Responsive: phone, tablet, laptop */
@@ -6752,14 +6783,6 @@ input {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-2xs);
-  }
-
-  .avatar-toggle-row {
-    grid-column: 1 / -1;
-  }
-
-  .avatar-action-row {
-    display: contents;
   }
 
   .avatar-quick-bar .avatar-action-btn,

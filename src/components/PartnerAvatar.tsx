@@ -387,9 +387,11 @@ export function PartnerAvatar({
         </div>
       )}
 
-      {/* Controls row directly beneath partner avatar, ALWAYS containing its own Off/On button */}
+      {/* Controls row directly beneath partner avatar: the Off/On toggle shares
+          the first line with the character buttons (mirroring the camera panel),
+          and the speaking / upload controls sit on the row beneath it */}
       <div className={`avatar-quick-bar ${isCompact ? 'avatar-quick-bar--compact' : ''}`}>
-        <div className="avatar-toggle-row">
+        <div className="avatar-primary-row">
           <button
             type="button"
             className={`avatar-action-btn avatar-toggle-btn ${!enabled ? 'avatar-action-btn--active' : ''}`}
@@ -399,9 +401,64 @@ export function PartnerAvatar({
             {enabled ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
             <span>{enabled ? t.turnOffAvatar : t.turnOnAvatar}</span>
           </button>
+
+          {enabled && !isCompact && (
+            <>
+              <button
+                type="button"
+                className={`avatar-action-btn ${source.kind === 'classic' ? 'avatar-action-btn--active' : ''}`}
+                onClick={() => {
+                  setNotice(null);
+                  onSourceChange({ kind: 'classic' });
+                }}
+              >
+                <span>{t.partnerClassic}</span>
+              </button>
+              <button
+                type="button"
+                className={`avatar-action-btn ${source.kind === 'aka' ? 'avatar-action-btn--active' : ''}`}
+                onClick={() => {
+                  setNotice(null);
+                  onSourceChange({ kind: 'aka' });
+                }}
+              >
+                <span>{t.partnerAka}</span>
+              </button>
+              <button
+                type="button"
+                className={`avatar-action-btn ${source.kind === 'midori' ? 'avatar-action-btn--active' : ''}`}
+                onClick={() => {
+                  setNotice(null);
+                  onSourceChange({ kind: 'midori' });
+                }}
+              >
+                <span>{t.partnerMidori}</span>
+              </button>
+              <button
+                type="button"
+                className={`avatar-action-btn ${source.kind === 'leafboy' ? 'avatar-action-btn--active' : ''}`}
+                onClick={() => {
+                  setNotice(null);
+                  onSourceChange({ kind: 'leafboy' });
+                }}
+              >
+                <span>{t.partnerLeafBoy}</span>
+              </button>
+              <button
+                type="button"
+                className={`avatar-action-btn ${source.kind === 'male' ? 'avatar-action-btn--active' : ''}`}
+                onClick={() => {
+                  setNotice(null);
+                  onSourceChange({ kind: 'male' });
+                }}
+              >
+                <span>{t.partnerMale}</span>
+              </button>
+            </>
+          )}
         </div>
 
-        {showControls && (
+        {showControls && (enabled && !isCompact ? (
           <div className="avatar-action-row">
             {onStopSpeaking && speaking ? (
               <button
@@ -424,71 +481,42 @@ export function PartnerAvatar({
                 </button>
               )
             )}
-
-            {enabled && !isCompact && (
-              <>
-                <button
-                  type="button"
-                  className={`avatar-action-btn ${source.kind === 'classic' ? 'avatar-action-btn--active' : ''}`}
-                  onClick={() => {
-                    setNotice(null);
-                    onSourceChange({ kind: 'classic' });
-                  }}
-                >
-                  <span>{t.partnerClassic}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`avatar-action-btn ${source.kind === 'aka' ? 'avatar-action-btn--active' : ''}`}
-                  onClick={() => {
-                    setNotice(null);
-                    onSourceChange({ kind: 'aka' });
-                  }}
-                >
-                  <span>{t.partnerAka}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`avatar-action-btn ${source.kind === 'midori' ? 'avatar-action-btn--active' : ''}`}
-                  onClick={() => {
-                    setNotice(null);
-                    onSourceChange({ kind: 'midori' });
-                  }}
-                >
-                  <span>{t.partnerMidori}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`avatar-action-btn ${source.kind === 'leafboy' ? 'avatar-action-btn--active' : ''}`}
-                  onClick={() => {
-                    setNotice(null);
-                    onSourceChange({ kind: 'leafboy' });
-                  }}
-                >
-                  <span>{t.partnerLeafBoy}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`avatar-action-btn ${source.kind === 'male' ? 'avatar-action-btn--active' : ''}`}
-                  onClick={() => {
-                    setNotice(null);
-                    onSourceChange({ kind: 'male' });
-                  }}
-                >
-                  <span>{t.partnerMale}</span>
-                </button>
-                <button
-                  type="button"
-                  className="avatar-action-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <UploadIcon size={14} />
-                  <span>.vrm / .inx / .mavatar</span>
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              className="avatar-action-btn"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              <UploadIcon size={14} />
+              <span>.vrm / .inx / .mavatar</span>
+            </button>
           </div>
-        )}
+        ) : (
+          (onStopSpeaking && speaking) || (onReplay && hasReplay) ? (
+            <div className="avatar-action-row">
+              {onStopSpeaking && speaking ? (
+                <button
+                  type="button"
+                  className="avatar-action-btn avatar-action-btn--active"
+                  onClick={onStopSpeaking}
+                >
+                  <StopIcon size={14} />
+                  <span>{t.stopSpeaking}</span>
+                </button>
+              ) : (
+                onReplay && hasReplay && (
+                  <button
+                    type="button"
+                    className="avatar-action-btn"
+                    onClick={onReplay}
+                  >
+                    <ReplayIcon size={14} />
+                    <span>{t.replay}</span>
+                  </button>
+                )
+              )}
+            </div>
+          ) : null
+        ))}
 
         <input
           ref={fileInputRef}
