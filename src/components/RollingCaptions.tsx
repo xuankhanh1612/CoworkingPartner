@@ -1,0 +1,188 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+*/
+// Shared Broadcast CEA-708 3-row rolling captions component.
+// Implements exact geometry, right-anchored overflow with left-edge fade mask,
+// 180ms vertical roll-up, 120ms word fade-in, recency dimming, and polite aria-live mirror.
+
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { CaptionAnnouncement, CaptionRow } from '../lib/captions.js';
+import { getTranslations } from '../lib/i18n.js';
+import type { LanguageCode } from '../lib/languages.js';
+
+interface RollingCaptionsProps {
+  rows: CaptionRow[];
+  announcements?: CaptionAnnouncement[];
+  density?: 'normal' | 'compact';
+  className?: string;
+  language?: LanguageCode;
+}
+
+interface SingleCaptionRowProps {
+  row: CaptionRow;
+  isOldestOfThree: boolean;
+  isExiting?: boolean;
+  speakerGeminiLabel: string;
+  speakerYouLabel: string;
+}
+
+function SingleCaptionRow({
+  row,
+  isOldestOfThree,
+  isExiting = false,
+  speakerGeminiLabel,
+  speakerYouLabel,
+}: SingleCaptionRowProps) {
+  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const trackRef = useRef<HTMLSpanElement | null>(null);
+  const [overflowing, setOverflowing] = useState(false);
+
+  useLayoutEffect(() => {
+    const checkOverflow = () => {
+      const vp = viewportRef.current;
+      const track = trackRef.current;
+      if (!vp || !track) return;
+      setOverflowing(track.scrollWidth > vp.clientWidth + 1);
+    };
+
+    checkOverflow();
+    if (!viewportRef.current) return;
+    const observer = new ResizeObserver(checkOverflow);
+    observer.observe(viewportRef.current);
+    return () => observer.disconnect();
+  }, [row.text]);
+
+  const speakerLabel = row.speaker === 'gemini' ? speakerGeminiLabel : speakerYouLabel;
+  const speakerClass = row.speaker === 'gemini' ? 'caption-speaker--gemini' : 'caption-speaker--you';
+
+  return (
+    <div
+      className={`caption-row ${isOldestOfThree ? 'caption-row--older' : ''} ${isExiting ? 'caption-row--exiting' : ''}`}
+    >
+      <span className={`caption-speaker ${speakerClass}`}>{speakerLabel}</span>
+      <div
+        ref={viewportRef}
+        className={`caption-text-viewport ${overflowing ? 'caption-text-viewport--overflow' : ''}`}
+      >
+        <span ref={trackRef} className="caption-text-track">
+          {row.chunks.length > 0 ? (
+            row.chunks.map((chunk) => (
+              <span key={chunk.id} className="caption-chunk">
+                {chunk.text}
+              </span>
+            ))
+          ) : (
+            <span className="caption-chunk">{row.text}</span>
+          )}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export function RollingCaptions({
+  rows,
+  announcements = [],
+  density = 'normal',
+  className = '',
+  language,
+}: RollingCaptionsProps) {
+  const t = getTranslations(language);
+  const visibleRows = rows.slice(-3);
+  const topRow = visibleRows[0] ?? null;
+  const lastRow = visibleRows.length > 0 ? visibleRows[visibleRows.length - 1] : null;
+  const topRowId = topRow ? topRow.id : null;
+  const lastRowId = lastRow ? lastRow.id : null;
+  const visibleCount = visibleRows.length;
+
+  const prevTopRef = useRef<CaptionRow | null>(topRow);
+  const prevLastIdRef = useRef<number | null>(lastRowId);
+  const rollTimerRef = useRef<number | null>(null);
+  const [exitingRow, setExitingRow] = useState<CaptionRow | null>(null);
+  const [rolling, setRolling] = useState(false);
+
+  // Keep prevTopRef fresh when words append to the current top row without shifting rows.
+  if (topRow && prevTopRef.current && prevTopRef.current.id === topRow.id) {
+    prevTopRef.current = topRow;
+  }
+
+  // Clear pending roll animation timer on unmount only.
+  useEffect(() => {
+    return () => {
+      if (rollTimerRef.current !== null) {
+        window.clearTimeout(rollTimerRef.current);
+        rollTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Trigger roll-up animation strictly when row IDs shift (never cancelled by unrelated re-renders).
+  useEffect(() => {
+    const prevTop = prevTopRef.current;
+    const prevLastId = prevLastIdRef.current;
+
+    if (
+      prevLastId !== null &&
+      lastRowId !== null &&
+      lastRowId !== prevLastId &&
+      prevTop &&
+      prevTop.id !== topRowId &&
+      visibleCount === 3
+    ) {
+      if (rollTimerRef.current !== null) {
+        window.clearTimeout(rollTimerRef.current);
+      }
+      setExitingRow(prevTop);
+      setRolling(true);
+      rollTimerRef.current = window.setTimeout(() => {
+        setExitingRow(null);
+        setRolling(false);
+        rollTimerRef.current = null;
+      }, 190);
+    }
+
+    prevTopRef.current = topRow;
+    prevLastIdRef.current = lastRowId;
+  }, [topRowId, lastRowId, visibleCount]);
+
+  const latestAnnouncement =
+    announcements.length > 0 ? announcements[announcements.length - 1].text : '';
+
+  return (
+    <div
+      className={`captions-stage ${density === 'compact' ? 'captions-stage--compact' : ''} ${className}`}
+    >
+      <div className={`captions-viewport ${rolling ? 'captions-viewport--rolling' : ''}`}>
+        {visibleRows.length === 0 ? (
+          <div className="caption-empty">{t.captionsEmpty}</div>
+        ) : (
+          <>
+            {exitingRow && (
+              <SingleCaptionRow
+                key={`exit-${exitingRow.id}`}
+                row={exitingRow}
+                isOldestOfThree
+                isExiting
+                speakerGeminiLabel={t.speakerGemini}
+                speakerYouLabel={t.speakerYou}
+              />
+            )}
+            {visibleRows.map((row, idx) => (
+              <SingleCaptionRow
+                key={row.id}
+                row={row}
+                isOldestOfThree={visibleRows.length === 3 && idx === 0}
+                speakerGeminiLabel={t.speakerGemini}
+                speakerYouLabel={t.speakerYou}
+              />
+            ))}
+          </>
+        )}
+      </div>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {latestAnnouncement}
+      </div>
+    </div>
+  );
+}

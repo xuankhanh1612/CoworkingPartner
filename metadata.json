@@ -1,0 +1,11 @@
+{
+  "name": "Remix Co-working Partner",
+  "description": "Share your screen and think out loud with a live voice partner that sees edits in real time and grounds references with Google Search.",
+  "requestFramePermissions": [
+    "microphone",
+    "display-capture"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
