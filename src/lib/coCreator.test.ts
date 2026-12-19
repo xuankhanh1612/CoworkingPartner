@@ -5,10 +5,14 @@ import {
   DEFAULT_CO_CREATOR_PROMPTS,
   GAME_PORTAL_ORDERS,
   NON_CRYPTO_RAILS,
+  appendCoCreatorChatTurn,
+  buildCoCreatorPartnerContext,
+  buildLiveConversationContext,
   buildLocalAdvice,
   buildLocalBeliefState,
   buildLocalClarifications,
   buildLocalRefinedPrompt,
+  formatLiveConversationForBrief,
   evaluateB2bPricing,
   evaluateVoodooGate,
   extractJsonObject,
@@ -101,4 +105,73 @@ test('extractJsonObject parses raw and fenced JSON blocks', () => {
   assert.deepEqual(extractJsonObject('```json\n{"ok":true}\n```'), { ok: true });
   assert.deepEqual(extractJsonObject('Prefix {"score":42} suffix'), { score: 42 });
   assert.equal(extractJsonObject('no json here'), null);
+});
+
+test('live chat turns sync into the Co-Creator: bounded, sanitized, formatted for briefs', () => {
+  let turns = appendCoCreatorChatTurn([], { role: 'user', text: 'Make the hero poster Solana themed' });
+  assert.equal(turns.length, 1);
+  assert.equal(BANNED_PATTERN.test(turns[0].text), false, 'user turn sanitized');
+  turns = appendCoCreatorChatTurn(turns, { role: 'assistant', text: 'Warm studio light, mustard accent.' });
+  turns = appendCoCreatorChatTurn(turns, { role: 'user', text: '   ' });
+  assert.equal(turns.length, 2, 'blank turns are ignored');
+
+  const pairContext = buildLiveConversationContext(turns);
+  assert.match(pairContext, /User: Make the hero poster/);
+  assert.match(pairContext, /Miko: Warm studio light/);
+
+  for (let i = 0; i < 40; i++) {
+    turns = appendCoCreatorChatTurn(turns, { role: 'user', text: `turn ${i}` });
+  }
+  assert.equal(turns.length, 24, 'thread stays bounded');
+  const context = buildLiveConversationContext(turns.slice(-3));
+  assert.match(context, /User: turn 37/);
+  assert.equal(context.includes('Warm studio light'), false, 'oldest turns roll off');
+
+  const brief = formatLiveConversationForBrief(
+    [
+      { role: 'user', text: 'Launch poster direction?' },
+      { role: 'assistant', text: 'Deep forest mat, mustard title.' },
+    ],
+    'en',
+  );
+  assert.match(brief, /Live conversation with Miko/);
+  assert.match(brief, /- You: Launch poster direction\?/);
+  assert.match(brief, /- Miko: Deep forest mat, mustard title\./);
+});
+
+test('shared partner context surfaces brief, answers and advice for Miko', () => {
+  const advice = buildLocalAdvice(
+    'Launch poster',
+    'image',
+    buildLocalBeliefState('Launch poster', 'image', 'en'),
+    [],
+    'en',
+  );
+  const ctx = buildCoCreatorPartnerContext(
+    {
+      mode: 'image',
+      prompt: 'Launch poster with Solana accents',
+      promptTouched: true,
+      refinedPrompt: 'Refined: Launch poster, 16:9',
+      clarifications: [
+        { id: 'q1', question: 'Aspect ratio?', options: ['16:9'], answer: '16:9' },
+        { id: 'q2', question: 'Skipped?', options: ['a'], skipped: true },
+      ],
+      advice,
+    },
+    'en',
+  );
+  assert.match(ctx, /Mode: Image/);
+  assert.match(ctx, /Brief: Launch poster with/);
+  assert.equal(BANNED_PATTERN.test(ctx), false, 'context sanitized');
+  assert.match(ctx, /Clarifications: Aspect ratio\? -> 16:9/);
+  assert.equal(ctx.includes('Skipped?'), false);
+  assert.match(ctx, /Advice:/);
+
+  // Nothing touched yet: no context leaks into Miko's prompt.
+  assert.equal(
+    buildCoCreatorPartnerContext({ mode: 'story', prompt: 'default starter', promptTouched: false }, 'vi'),
+    '',
+  );
+  assert.equal(buildCoCreatorPartnerContext(null, 'en'), '');
 });

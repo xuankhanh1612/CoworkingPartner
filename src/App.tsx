@@ -34,6 +34,11 @@ import { PostStage } from './components/PostStage.tsx';
 import { SetupStage } from './components/SetupStage.tsx';
 import { getTranslationCatalog } from './lib/avatarI18n.ts';
 import {
+  appendCoCreatorChatTurn,
+  buildCoCreatorPartnerContext,
+  type CoCreatorChatTurn,
+} from './lib/coCreator.ts';
+import {
   announceCompletedSpeakerRow,
   appendCaption,
   createCaptionState,
@@ -347,6 +352,8 @@ function WorkspaceApp({
   const speakerRef = useRef<FreeVoiceSpeaker | null>(null);
   const recognizerRef = useRef<FreeSpeechRecognizer | null>(null);
   const chatHistoryRef = useRef<FreeAiTurn[]>([]);
+  // Shared live-conversation thread mirrored into the Co-Creator panel below.
+  const [coCreatorChat, setCoCreatorChat] = useState<CoCreatorChatTurn[]>([]);
   const chatAbortRef = useRef<AbortController | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const screenStreamRef = useRef<MediaStream | null>(null);
@@ -391,6 +398,7 @@ function WorkspaceApp({
         ...chatHistoryRef.current.slice(-12),
         { role: 'assistant', text },
       ];
+      setCoCreatorChat((prev) => appendCoCreatorChatTurn(prev, { role: 'assistant', text }));
       if (voiceReplyRef.current && speakerRef.current) {
         setHasPartnerReplay(true);
         void speakerRef.current.speak(text, languageRef.current);
@@ -425,13 +433,21 @@ function WorkspaceApp({
         ...chatHistoryRef.current.slice(-12),
         { role: 'user', text },
       ];
+      setCoCreatorChat((prev) => appendCoCreatorChatTurn(prev, { role: 'user', text }));
 
       setPartnerThinking(true);
       try {
+        // Miko reads the same brief, clarifications and advice as the
+        // Co-Creator panel below so the two halves stay in sync.
+        const coCreatorContext = buildCoCreatorPartnerContext(
+          cocreatorStateRef.current,
+          languageRef.current,
+        );
         const system = buildPartnerSystemPrompt(
           focusRef.current,
           languageRef.current,
           hasScreenRef.current,
+          coCreatorContext,
         );
         const reply = await freeAiChatReply({
           system,
@@ -678,6 +694,7 @@ function WorkspaceApp({
 
         sessionStartMsRef.current = Date.now();
         chatHistoryRef.current = [];
+        setCoCreatorChat([]);
         transcriptRef.current = [];
         setElapsedSec(0);
         setMuted(false);
@@ -691,17 +708,21 @@ function WorkspaceApp({
         setPartnerCaption('');
 
         // Every work session creates one project (projectId = UUID).
-        const sessionCocreator: CoCreatorProjectState = cocreatorStateRef.current ?? {
-          mode: 'image',
-          proactiveness: 'medium',
-          prompt: '',
-          promptTouched: false,
-          refinedPrompt: null,
-          belief: null,
-          clarifications: [],
-          activeQuestionIndex: 0,
-          advice: null,
-          history: [],
+        const sessionCocreator: CoCreatorProjectState = {
+          ...(cocreatorStateRef.current ?? {
+            mode: 'image' as const,
+            proactiveness: 'medium' as const,
+            prompt: '',
+            promptTouched: false,
+            refinedPrompt: null,
+            belief: null,
+            clarifications: [],
+            activeQuestionIndex: 0,
+            advice: null,
+            history: [],
+            chat: [],
+          }),
+          chat: [],
         };
         const newProject = await createSessionProject({
           language: languageRef.current,
@@ -945,7 +966,7 @@ function WorkspaceApp({
       window.clearTimeout(cocreatorSaveTimerRef.current);
       cocreatorSaveTimerRef.current = window.setTimeout(async () => {
         const current = activeProjectRef.current;
-        const hasContent = state.promptTouched || state.history.length > 0;
+        const hasContent = state.promptTouched || state.history.length > 0 || state.chat.length > 0;
         if (current) {
           try {
             const next = await patchProject(current.id, {
@@ -1001,6 +1022,12 @@ function WorkspaceApp({
         // The opened project's own working state becomes the reference before
         // anything can persist on its behalf.
         cocreatorStateRef.current = row.cocreator;
+        const restoredChat = Array.isArray(row.cocreator.chat) ? row.cocreator.chat : [];
+        setCoCreatorChat(restoredChat);
+        chatHistoryRef.current = restoredChat.slice(-12).map((turn) => ({
+          role: turn.role,
+          text: turn.text,
+        }));
         setPins(row.session.pins as PinnedFrame[]);
         setTakeaways(row.session.takeaways);
         setRecapLoading(false);
@@ -1025,6 +1052,8 @@ function WorkspaceApp({
     projectIdRef.current = createEphemeralProjectId();
     setActiveProject(null);
     activeProjectRef.current = null;
+    chatHistoryRef.current = [];
+    setCoCreatorChat([]);
   }, []);
 
   const handleRetryRecap = useCallback(() => {
@@ -1169,6 +1198,7 @@ function WorkspaceApp({
             projectId={activeProject?.id ?? null}
             projectName={activeProject?.name ?? null}
             restore={cocreatorRestore}
+            chatTurns={coCreatorChat}
             initialState={activeProject?.cocreator ?? null}
             onProjectState={handleProjectState}
             onOpenProject={(id) => void handleOpenProject(id)}
@@ -1241,6 +1271,7 @@ function WorkspaceApp({
             projectId={activeProject?.id ?? null}
             projectName={activeProject?.name ?? null}
             restore={cocreatorRestore}
+            chatTurns={coCreatorChat}
             initialState={activeProject?.cocreator ?? null}
             onProjectState={handleProjectState}
             onOpenProject={(id) => void handleOpenProject(id)}
@@ -1273,6 +1304,7 @@ function WorkspaceApp({
               projectId={activeProject?.id ?? null}
               projectName={activeProject?.name ?? null}
               restore={cocreatorRestore}
+              chatTurns={coCreatorChat}
               initialState={activeProject?.cocreator ?? null}
               onProjectState={handleProjectState}
               onOpenProject={(id) => void handleOpenProject(id)}

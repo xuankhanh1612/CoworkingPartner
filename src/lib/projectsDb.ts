@@ -22,6 +22,7 @@ import type {
   AdviceCard,
   BeliefState,
   ClarificationItem,
+  CoCreatorChatTurn,
   CoCreatorHistoryEntry,
   CoCreatorMode,
   Proactiveness,
@@ -76,6 +77,8 @@ export interface CoCreatorProjectState {
   activeQuestionIndex: number;
   advice: AdviceCard | null;
   history: CoCreatorHistoryEntry[];
+  /** Shared live-conversation turns with Miko (kept in sync with the chat on top). */
+  chat: CoCreatorChatTurn[];
 }
 
 export interface ProjectSession {
@@ -319,6 +322,17 @@ function defaultCocreator(entry: Partial<CoCreatorProjectState> = {}): CoCreator
     activeQuestionIndex: entry.activeQuestionIndex ?? 0,
     advice: entry.advice ?? null,
     history: entry.history ?? [],
+    chat: Array.isArray(entry.chat)
+      ? entry.chat
+          .filter(
+            (turn): turn is CoCreatorChatTurn =>
+              Boolean(turn) &&
+              typeof turn === 'object' &&
+              (turn.role === 'user' || turn.role === 'assistant') &&
+              typeof turn.text === 'string',
+          )
+          .slice(-24)
+      : [],
   };
 }
 

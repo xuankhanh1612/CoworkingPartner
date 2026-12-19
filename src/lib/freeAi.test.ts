@@ -59,6 +59,14 @@ test('buildGreetingLine and buildPartnerSystemPrompt support all 24 languages', 
     }
   }
 
+  // Co-Creator context is injected into Miko's system prompt in every locale.
+  const withCtx = buildPartnerSystemPrompt('design', 'en', false, 'Mode: Image | Brief: Launch poster');
+  assert.match(withCtx, /Shared Co-Creator workspace context/);
+  assert.match(withCtx, /Launch poster/);
+  assert.equal(buildPartnerSystemPrompt('design', 'en', false, '').includes('Shared Co-Creator'), false);
+  assert.match(buildPartnerSystemPrompt('design', 'vi', false, 'Brief: Poster'), /Bối cảnh đang làm việc/);
+  assert.match(buildPartnerSystemPrompt('design', 'ja', false, 'Brief: Poster'), /Co-Creator ワークスペース/);
+
   assert.match(buildGreetingLine('vi', 'design').text, /Xin chào|chào/i);
   assert.match(buildGreetingLine('ja', 'slides').text, /こんにちは/);
   assert.match(buildGreetingLine('en', 'brainstorm').text, /Hi/i);

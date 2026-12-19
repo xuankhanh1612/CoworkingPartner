@@ -139,6 +139,10 @@ test('ending a session keeps its recap and Co-Creator state resumable', async ()
         generatedAt: endedAt,
       },
       refinedPrompt: 'Refined brief',
+      chat: [
+        { role: 'user' as const, text: 'Does the pricing card hierarchy feel off?' },
+        { role: 'assistant' as const, text: 'Drop the title to 500 and keep the price at 600.' },
+      ],
     },
   });
 
@@ -155,6 +159,9 @@ test('ending a session keeps its recap and Co-Creator state resumable', async ()
   assert.equal(reopened?.cocreator.advice?.title, 'Advice');
   assert.equal(reopened?.cocreator.clarifications[0].answer, 'Warm');
   assert.equal(reopened?.cocreator.refinedPrompt, 'Refined brief');
+  assert.equal(reopened?.cocreator.chat.length, 2);
+  assert.equal(reopened?.cocreator.chat[0].role, 'user');
+  assert.match(reopened?.cocreator.chat[1].text ?? '', /Drop the title/);
 
   const summary = (await listProjects(guest.ownerId))[0];
   assert.equal(summary.pinCount, 1);

@@ -10,8 +10,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CO_CREATOR_MODES,
   analyzePromptWithFreeAi,
+  buildLiveConversationContext,
   buildLocalBeliefState,
   buildLocalClarifications,
+  formatLiveConversationForBrief,
   generateFreeCoCreatorAdvice,
   getDefaultPrompt,
   loadCoCreatorHistory,
@@ -21,6 +23,7 @@ import {
   type AdviceCard,
   type BeliefState,
   type ClarificationItem,
+  type CoCreatorChatTurn,
   type CoCreatorHistoryEntry,
   type CoCreatorMode,
   type Proactiveness,
@@ -39,6 +42,8 @@ export interface CoCreatorRestore {
 export interface CoCreatorPanelProps {
   language: LanguageCode;
   onSendToPartner?: (message: string) => void;
+  /** Live conversation with Miko (top of the page), kept in sync both ways. */
+  chatTurns?: CoCreatorChatTurn[];
   /** Controller for the IndexedDB project library (list / open / rename / delete). */
   projects?: ProjectsController | null;
   /** Id of the project currently bound to this panel, if any. */
@@ -69,6 +74,7 @@ const NODE_POSITIONS = [
 export function CoCreatorPanel({
   language,
   onSendToPartner,
+  chatTurns,
   projects = null,
   projectId = null,
   projectName = null,
@@ -80,6 +86,10 @@ export function CoCreatorPanel({
   const strings = useMemo(() => getCoCreatorStrings(language), [language]);
   const projectStrings = strings.projects;
   const durableStorage = Boolean(projects?.available);
+
+  // Chat turns arrive from App (live conversation). When the panel mounts onto
+  // a stored project without the prop, fall back to the project's saved chat.
+  const bootChatRef = useRef<CoCreatorChatTurn[] | null>(chatTurns ?? initialState?.chat ?? null);
 
   // A panel mounted onto an existing project boots straight from its state so
   // the language/mode sync below never resets the project's brief.
@@ -116,6 +126,8 @@ export function CoCreatorPanel({
   const [history, setHistory] = useState<CoCreatorHistoryEntry[]>(() =>
     boot ? boot.history : durableStorage ? [] : loadCoCreatorHistory(),
   );
+  const syncedChat: CoCreatorChatTurn[] = chatTurns ?? bootChatRef.current ?? [];
+  const liveContext = useMemo(() => buildLiveConversationContext(syncedChat), [syncedChat]);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -143,6 +155,7 @@ export function CoCreatorPanel({
     setActiveQIndex(state.activeQuestionIndex);
     setAdvice(state.advice);
     setHistory(state.history);
+    if (state.chat?.length) bootChatRef.current = state.chat;
   };
 
   // Hydrate from a stored project when App opens one.
@@ -169,6 +182,7 @@ export function CoCreatorPanel({
       activeQuestionIndex: activeQIndex,
       advice,
       history,
+      chat: syncedChat,
     });
   }, [
     mode,
@@ -181,6 +195,7 @@ export function CoCreatorPanel({
     activeQIndex,
     advice,
     history,
+    syncedChat,
   ]);
 
   // Sync starter prompt & local graph when switching language if user hasn't typed custom text.
@@ -253,6 +268,7 @@ export function CoCreatorPanel({
         mode,
         proactiveness,
         language,
+        liveContext,
       });
       setBelief(result.belief);
       setSelectedNodeId(result.belief.entities[0]?.id ?? '');
@@ -283,6 +299,7 @@ export function CoCreatorPanel({
         belief,
         clarifications,
         language,
+        liveContext,
       });
       setRefinedDraft(result.text);
       setReviewOpen(true);
@@ -310,6 +327,7 @@ export function CoCreatorPanel({
         belief,
         clarifications,
         language,
+        liveContext,
       });
       setAdvice(nextAdvice);
       recordHistory({
@@ -404,6 +422,20 @@ export function CoCreatorPanel({
     onSendToPartner(payload);
   };
 
+  const handleUseChatAsBrief = () => {
+    const fromChat = formatLiveConversationForBrief(syncedChat, language);
+    if (!fromChat) return;
+    const clean = sanitizeNoCryptoText(fromChat);
+    setPromptTouched(true);
+    setPrompt(clean);
+    const nextBelief = buildLocalBeliefState(clean, mode, language);
+    setBelief(nextBelief);
+    setSelectedNodeId(nextBelief.entities[0]?.id ?? '');
+    setAdvice(null);
+  };
+
+  const showSyncStrip = syncedChat.length > 0 || Boolean(onSendToPartner);
+
   const nodeCoords = useMemo(() => {
     const map = new Map<string, { x: number; y: number }>();
     belief.entities.forEach((entity, idx) => {
@@ -451,6 +483,45 @@ export function CoCreatorPanel({
             )}
           </div>
         </div>
+
+        {showSyncStrip && (
+          <div className="cc-sync-strip" role="note" aria-label={strings.syncTitle}>
+            <div className="cc-sync-head">
+              <span className="cc-sync-title">{strings.syncTitle}</span>
+              {syncedChat.length > 0 && (
+                <span className="cc-sync-badge cc-status-tag cc-status-tag--ok">
+                  {strings.syncChatBadge(syncedChat.length)}
+                </span>
+              )}
+            </div>
+            <p className="cc-sync-hint">{strings.syncHint}</p>
+            {syncedChat.length > 0 ? (
+              <>
+                <ul className="cc-sync-chat">
+                  {syncedChat.slice(-3).map((turn, idx) => (
+                    <li key={idx} className={`cc-sync-turn cc-sync-turn--${turn.role}`}>
+                      <span className="cc-sync-who">
+                        {turn.role === 'user' ? strings.syncYouLabel : 'Miko'}
+                      </span>
+                      <span className="cc-sync-text">{turn.text}</span>
+                    </li>
+                  ))}
+                </ul>
+                <div className="cc-sync-actions">
+                  <button
+                    type="button"
+                    className="cc-btn cc-btn--xs"
+                    onClick={handleUseChatAsBrief}
+                  >
+                    {strings.syncFromChatBtn}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <p className="cc-sync-empty">{strings.chatEmptyHint}</p>
+            )}
+          </div>
+        )}
 
         <div className="cocreator-controls-row">
           <div className="cc-mode-tabs" role="tablist" aria-label="Co-Creator mode">

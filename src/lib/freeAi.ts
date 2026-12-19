@@ -93,6 +93,7 @@ export function buildPartnerSystemPrompt(
   focus: FocusId,
   language: LanguageCode,
   hasScreen: boolean,
+  coCreatorContext = '',
 ): string {
   const code = normalizeLanguage(language);
   const lang = getLanguageInfo(code);
@@ -112,6 +113,9 @@ export function buildPartnerSystemPrompt(
     const screenVi = hasScreen
       ? 'Người dùng đang chia sẻ màn hình trong phòng làm việc.'
       : 'Người dùng đang trò chuyện bằng giọng nói hoặc văn bản.';
+    const contextVi = coCreatorContext
+      ? `Bối cảnh đang làm việc trong không gian Co-Creator (hãy bám sát brief, câu trả lời làm rõ và tư vấn này): ${coCreatorContext}`
+      : '';
     return [
       'Bạn là Miko, đối tác đồng hành làm việc thân thiện và tinh tế.',
       'Luôn trả lời bằng tiếng Việt tự nhiên, ngắn gọn từ 1 đến 3 câu như đang trò chuyện trực tiếp.',
@@ -119,7 +123,8 @@ export function buildPartnerSystemPrompt(
       'Không dùng ký hiệu Markdown hay dấu đầu dòng.',
       focusVi[focus],
       screenVi,
-    ].join(' ');
+      contextVi,
+    ].filter(Boolean).join(' ');
   }
 
   if (code === 'ja') {
@@ -131,6 +136,9 @@ export function buildPartnerSystemPrompt(
     const screenJa = hasScreen
       ? 'ユーザーは画面を共有しながら作業しています。'
       : 'ユーザーは音声またはテキストで会話しています。';
+    const contextJa = coCreatorContext
+      ? `Co-Creator ワークスペースの作業文脈（ブリーフ・確認回答・アドバイスに沿って答えてください）: ${coCreatorContext}`
+      : '';
     return [
       'あなたは親しみやすく的確なコワーキングパートナー「ミコ」です。',
       '必ず日本語で、1〜3文の自然な話し言葉で簡潔に返答してください。',
@@ -138,13 +146,17 @@ export function buildPartnerSystemPrompt(
       'Markdownや箇条書き記号は使わないでください。',
       focusJa[focus],
       screenJa,
-    ].join(' ');
+      contextJa,
+    ].filter(Boolean).join(' ');
   }
 
   const screenEn = hasScreen
     ? 'The user is sharing their workspace screen.'
     : 'The user is chatting via voice or text.';
 
+  const contextEn = coCreatorContext
+    ? `Shared Co-Creator workspace context (stay aligned with this brief, answers and advice): ${coCreatorContext}`
+    : '';
   return [
     'You are Miko, a friendly and sharp co-working partner.',
     `Always reply in ${lang.englishName} (${lang.nativeName}) in 1 to 3 concise, natural spoken sentences.`,
@@ -152,7 +164,8 @@ export function buildPartnerSystemPrompt(
     'Do not use markdown or bullet points.',
     focusEn[focus],
     screenEn,
-  ].join(' ');
+    contextEn,
+  ].filter(Boolean).join(' ');
 }
 
 export async function isGeminiNanoReady(): Promise<boolean> {
