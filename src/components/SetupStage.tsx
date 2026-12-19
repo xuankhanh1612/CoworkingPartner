@@ -101,11 +101,6 @@ export function SetupStage({
             <CoWorkingIcon size={34} className="setup-brand-icon" />
             <h1 className="setup-heading">{t.appName}</h1>
           </div>
-          <p className="setup-subtitle">
-            {t.subtitleLine1}
-            <br />
-            {t.subtitleLine2}
-          </p>
         </div>
 
         <div className="setup-header-actions">
@@ -245,6 +240,12 @@ export function SetupStage({
               </button>
             )}
           </div>
+
+          {/* CTA explainer: spells out what "Share screen" gets you, right
+              beneath the button it describes */}
+          <p className="setup-subtitle setup-cta-note">
+            {t.subtitleLine1} {t.subtitleLine2}
+          </p>
 
           <p className="setup-disclaimer">
             {hasApiKey

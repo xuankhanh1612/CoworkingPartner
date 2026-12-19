@@ -6253,6 +6253,18 @@ input {
   }
 }
 
+/* Setup CTA explainer: the subtitle moved from the page header to sit right
+   beneath the "Share screen" button so the CTA's promise is unambiguous. */
+.setup-cta-note {
+  margin: 0;
+  max-width: 62ch;
+  text-align: center;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+  text-wrap: balance;
+}
+
 /* Optional API key: manual key input in the dialog + smart badge state */
 .header-key-btn--added {
   border-color: var(--success-line);
