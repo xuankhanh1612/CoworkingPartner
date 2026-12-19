@@ -63,6 +63,8 @@ export interface LiveStageProps {
   onReplayPartner: () => void;
   onStopPartnerSpeech: () => void;
   getPartnerVoiceLevel: () => number;
+  /** Real microphone level/speaking state from the user's own voice. */
+  getUserVoiceLevel?: () => { level: number; speaking: boolean };
   speechListening: boolean;
   speechInterim: string;
   speechSupported: boolean;
@@ -116,6 +118,7 @@ export function LiveStage({
   onReplayPartner,
   onStopPartnerSpeech,
   getPartnerVoiceLevel,
+  getUserVoiceLevel,
   speechListening,
   speechInterim,
   speechSupported,
@@ -407,8 +410,7 @@ export function LiveStage({
                         enabled={userAvatarEnabled}
                         onToggleEnabled={onToggleUserAvatar}
                         variant="companion"
-                        getLiveVoiceSpectrum={getUserSpectrum}
-                        liveVoiceActive={activeSpeaker === 'you'}
+                        getUserVoiceLevel={getUserVoiceLevel}
                       />
                     </div>
                   )}
@@ -445,8 +447,7 @@ export function LiveStage({
                         enabled={userAvatarEnabled}
                         onToggleEnabled={onToggleUserAvatar}
                         variant="hero"
-                        getLiveVoiceSpectrum={getUserSpectrum}
-                        liveVoiceActive={activeSpeaker === 'you'}
+                        getUserVoiceLevel={getUserVoiceLevel}
                         allowHotkeys={false}
                       />
                     </div>

@@ -319,6 +319,87 @@ export class AvatarMicCapture {
   }
 }
 
+/**
+ * Continuous microphone level capture for the user's own camera avatar.
+ * Unlike the opt-in mic *test* above, this runs for the whole live session so
+ * the user's avatar lip-syncs to the user's real voice (and only their voice).
+ */
+export class UserVoiceLevelCapture {
+  private generation = 0;
+  private stream?: MediaStream;
+  private context?: AudioContext;
+  private analyser?: AnalyserNode;
+  private samples = new Float32Array(1024);
+  private lastLevel = 0;
+  private lastUpdate = -Infinity;
+  private speakingUntil = -Infinity;
+
+  async start(): Promise<boolean> {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return false;
+    this.stop();
+    const generation = this.generation;
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: false,
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+      if (generation !== this.generation) {
+        stream.getTracks().forEach((track) => track.stop());
+        return false;
+      }
+      this.stream = stream;
+      stream.getAudioTracks()[0]?.addEventListener(
+        'ended',
+        () => {
+          if (this.stream === stream) this.stop();
+        },
+        { once: true },
+      );
+      const Ctor =
+        (globalThis as { AudioContext?: typeof AudioContext }).AudioContext ??
+        (globalThis as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return true;
+      const context = new Ctor();
+      this.context = context;
+      await context.resume().catch(() => undefined);
+      if (generation !== this.generation) return false;
+      this.analyser = context.createAnalyser();
+      this.analyser.fftSize = this.samples.length;
+      context.createMediaStreamSource(stream).connect(this.analyser);
+      return true;
+    } catch {
+      this.stop();
+      return false;
+    }
+  }
+
+  stop(): void {
+    this.generation++;
+    this.stream?.getTracks().forEach((track) => track.stop());
+    this.stream = undefined;
+    void this.context?.close().catch(() => undefined);
+    this.context = undefined;
+    this.analyser = undefined;
+    this.lastLevel = 0;
+    this.lastUpdate = -Infinity;
+    this.speakingUntil = -Infinity;
+  }
+
+  /** Real microphone speaking level (0..1) with short hysteresis, refreshed every ~55ms. */
+  sample(now: number, gain = 1.8): { level: number; speaking: boolean } {
+    if (!this.analyser) return { level: 0, speaking: false };
+    if (now - this.lastUpdate >= 55) {
+      this.lastUpdate = now;
+      this.analyser.getFloatTimeDomainData(this.samples);
+      const raw = rmsLevel(this.samples, gain);
+      this.lastLevel = Math.max(raw, this.lastLevel * 0.8);
+      const threshold = now < this.speakingUntil ? 0.035 : 0.075;
+      if (this.lastLevel >= threshold) this.speakingUntil = now + 200;
+    }
+    return { level: this.lastLevel, speaking: now < this.speakingUntil };
+  }
+}
+
 export function runAvatarLoop(
   avatar: MeshAvatar,
   canvas: HTMLCanvasElement,
