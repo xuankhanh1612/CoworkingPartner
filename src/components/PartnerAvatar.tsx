@@ -21,15 +21,24 @@ import { resolveAvatarBgColor } from '../avatar/settings.ts';
 import type { TranslationCatalog } from '../lib/avatarI18n.ts';
 import { CropMarks } from './CropMarks.tsx';
 import { EyeIcon, EyeOffIcon, ReplayIcon, StopIcon, UploadIcon } from './Icons.tsx';
-import { Inochi2DCanvas } from './Inochi2DCanvas.tsx';
-import { VrmCanvas } from './VrmCanvas.tsx';
 
+// Heavy renderers are code-split so the first paint does not wait for three.js / Inochi2D.
+const VrmCanvas = React.lazy(() =>
+  import('./VrmCanvas.tsx').then((module) => ({ default: module.VrmCanvas })),
+);
+const Inochi2DCanvas = React.lazy(() =>
+  import('./Inochi2DCanvas.tsx').then((module) => ({ default: module.Inochi2DCanvas })),
+);
+
+// Content-version query so browsers that cached the earlier, much larger binaries
+// (served with a 1-day max-age) pick up the optimised files immediately.
+const MODEL_VERSION = 'v2-opt';
 export const AKA_MODEL_URL = '/inochi2d/models/Aka.original-rig.inx';
 export const AKA_MOTION_URL = '/inochi2d/models/Aka.original.motion.json';
 export const MIDORI_MODEL_URL = '/inochi2d/models/Midori.inx';
-export const LEAFBOY_MODEL_URL = '/vrm/LeafBoy.vrm';
-export const MALE_MODEL_URL = '/vrm/HairSample_Male.vrm';
-export const PARTNER_CLASSIC_URL = '/miko.mavatar';
+export const LEAFBOY_MODEL_URL = `/vrm/LeafBoy.vrm?${MODEL_VERSION}`;
+export const MALE_MODEL_URL = `/vrm/HairSample_Male.vrm?${MODEL_VERSION}`;
+export const PARTNER_CLASSIC_URL = `/miko.mavatar?${MODEL_VERSION}`;
 
 const AKA_SOURCE_URL = 'https://github.com/Inochi2D/example-models';
 const OSA_SOURCE_URL = 'https://www.opensourceavatars.com/';
@@ -301,27 +310,31 @@ export function PartnerAvatar({
             style={stageStyle}
           >
             {isInochi ? (
-              <Inochi2DCanvas
-                modelUrl={inochiModelUrl}
-                motionUrl={inochiMotionUrl}
-                expression={expression}
-                speaking={speaking}
-                thinking={thinking}
-                getVoiceLevel={getVoiceLevel}
-                ariaLabel={`${t.partnerName} · ${sourceLabel}`}
-                cameraScale={isCompact ? 0.25 : 0.32}
-                onStateChange={setLoadState}
-              />
+              <React.Suspense fallback={null}>
+                <Inochi2DCanvas
+                  modelUrl={inochiModelUrl}
+                  motionUrl={inochiMotionUrl}
+                  expression={expression}
+                  speaking={speaking}
+                  thinking={thinking}
+                  getVoiceLevel={getVoiceLevel}
+                  ariaLabel={`${t.partnerName} · ${sourceLabel}`}
+                  cameraScale={isCompact ? 0.25 : 0.32}
+                  onStateChange={setLoadState}
+                />
+              </React.Suspense>
             ) : isVrm ? (
-              <VrmCanvas
-                modelUrl={vrmModelUrl}
-                expression={expression}
-                speaking={speaking}
-                thinking={thinking}
-                getVoiceLevel={getVoiceLevel}
-                ariaLabel={`${t.partnerName} · ${sourceLabel}`}
-                onStateChange={setLoadState}
-              />
+              <React.Suspense fallback={null}>
+                <VrmCanvas
+                  modelUrl={vrmModelUrl}
+                  expression={expression}
+                  speaking={speaking}
+                  thinking={thinking}
+                  getVoiceLevel={getVoiceLevel}
+                  ariaLabel={`${t.partnerName} · ${sourceLabel}`}
+                  onStateChange={setLoadState}
+                />
+              </React.Suspense>
             ) : (
               <canvas
                 ref={mavatarCanvasRef}

@@ -51,7 +51,7 @@ import {
   UploadIcon,
 } from './Icons.tsx';
 
-import { Inochi2DCanvas, type InochiTrackingFrame } from './Inochi2DCanvas.tsx';
+import type { InochiTrackingFrame } from './Inochi2DCanvas.tsx';
 import {
   AKA_MODEL_URL,
   AKA_MOTION_URL,
@@ -60,7 +60,15 @@ import {
   MIDORI_MODEL_URL,
   PARTNER_CLASSIC_URL,
 } from './PartnerAvatar.tsx';
-import { VrmCanvas } from './VrmCanvas.tsx';
+
+// three.js + @pixiv/three-vrm and the Inochi2D WASM runtime are heavy and only needed
+// when the user actually picks one of those avatar kinds, so they load on demand.
+const VrmCanvas = React.lazy(() =>
+  import('./VrmCanvas.tsx').then((module) => ({ default: module.VrmCanvas })),
+);
+const Inochi2DCanvas = React.lazy(() =>
+  import('./Inochi2DCanvas.tsx').then((module) => ({ default: module.Inochi2DCanvas })),
+);
 
 const INOCHI_SOURCE_URL = 'https://github.com/Inochi2D/example-models';
 const OSA_SOURCE_URL = 'https://www.opensourceavatars.com/';
@@ -632,27 +640,31 @@ export function AvatarStudio({
             style={stageStyle}
           >
             {isInochi ? (
-              <Inochi2DCanvas
-                modelUrl={inochiModelUrl}
-                motionUrl={inochiMotionUrl}
-                expression={expression}
-                speaking={Boolean(liveVoiceActive)}
-                thinking={false}
-                getTrackingFrame={getInochiTrackingFrame}
-                ariaLabel={sourceLabel}
-                cameraScale={isCompact ? 0.25 : 0.32}
-                onStateChange={setLoadState}
-              />
+              <React.Suspense fallback={null}>
+                <Inochi2DCanvas
+                  modelUrl={inochiModelUrl}
+                  motionUrl={inochiMotionUrl}
+                  expression={expression}
+                  speaking={Boolean(liveVoiceActive)}
+                  thinking={false}
+                  getTrackingFrame={getInochiTrackingFrame}
+                  ariaLabel={sourceLabel}
+                  cameraScale={isCompact ? 0.25 : 0.32}
+                  onStateChange={setLoadState}
+                />
+              </React.Suspense>
             ) : isVrm ? (
-              <VrmCanvas
-                modelUrl={vrmModelUrl}
-                expression={expression}
-                speaking={Boolean(liveVoiceActive)}
-                thinking={false}
-                getTrackingFrame={getInochiTrackingFrame}
-                ariaLabel={sourceLabel}
-                onStateChange={setLoadState}
-              />
+              <React.Suspense fallback={null}>
+                <VrmCanvas
+                  modelUrl={vrmModelUrl}
+                  expression={expression}
+                  speaking={Boolean(liveVoiceActive)}
+                  thinking={false}
+                  getTrackingFrame={getInochiTrackingFrame}
+                  ariaLabel={sourceLabel}
+                  onStateChange={setLoadState}
+                />
+              </React.Suspense>
             ) : (
               <canvas
                 ref={canvasRef}
