@@ -6926,3 +6926,248 @@ input {
 .cc-project-rename .cc-input {
   flex: 1 1 12rem;
 }
+
+/* ---------------------------------------------------------------------------
+   Mobile optimization pass (<=40rem): phone-first rhythm for setup, live, post
+   --------------------------------------------------------------------------- */
+@media (max-width: 40rem) {
+  /* Inputs at 16px stop iOS Safari from zooming the page in on focus. */
+  .chat-composer-input,
+  .cc-textarea,
+  .cc-input,
+  .cc-select,
+  .key-modal-input,
+  .lang-search-input,
+  .avatar-field input:not([type='checkbox']):not([type='color']),
+  .avatar-field select {
+    font-size: 1rem;
+  }
+
+  button,
+  .avatar-action-btn,
+  .avatar-expr-btn,
+  .dock-btn {
+    touch-action: manipulation;
+  }
+
+  /* Header keeps clear of the notch / status bar. */
+  .app-header {
+    padding-top: calc(var(--space-xs) + env(safe-area-inset-top, 0px));
+  }
+
+  /* Setup: the start CTA moves directly under the toolbar so it is on the
+     first screen; the two avatar studios follow underneath. */
+  .setup-stage-card--with-avatar {
+    gap: var(--s-3);
+  }
+
+  .setup-stage-card--with-avatar > .setup-toolbar {
+    order: 1;
+  }
+
+  .setup-stage-card--with-avatar > .setup-bottom-actions {
+    order: 2;
+    border-top: 0;
+    padding-top: 0;
+    gap: var(--s-3);
+  }
+
+  .setup-stage-card--with-avatar > .dual-setup-grid {
+    order: 3;
+    gap: var(--s-3);
+  }
+
+  /* Avatar panels: shorter landscape stages, tighter stacks. */
+  .avatar-studio {
+    gap: var(--s-2);
+  }
+
+  .avatar-viewport,
+  .avatar-studio--companion .avatar-viewport,
+  .partner-avatar--companion .avatar-viewport,
+  .avatar-studio--hero .avatar-viewport,
+  .partner-avatar--hero .avatar-viewport,
+  .live-screen-avatars-stack .avatar-viewport,
+  .live-dual-avatars .avatar-viewport {
+    aspect-ratio: 16 / 10;
+    height: auto;
+    min-height: 0;
+    max-height: 196px;
+  }
+
+  .live-dual-avatars .avatar-off-card {
+    min-height: 160px;
+    max-height: 200px;
+  }
+
+  .live-dual-avatars {
+    gap: var(--s-3);
+  }
+
+  .live-screen-avatars-stack {
+    gap: var(--s-2);
+  }
+
+  .live-visual-row {
+    gap: var(--space-sm);
+  }
+
+  /* The 1-8 hotkey numbers mean nothing on touch and stole label room. */
+  .avatar-expr-key {
+    display: none;
+  }
+
+  .avatar-expr-btn,
+  .live-dual-avatars .avatar-expr-btn {
+    height: 34px;
+    font-size: var(--fs-xs);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Live: captions and dock. */
+  .live-stage-card {
+    gap: var(--s-3);
+  }
+
+  .captions-stage:not(.captions-stage--compact) {
+    padding: var(--space-sm);
+  }
+
+  .captions-stage:not(.captions-stage--compact) .caption-row {
+    grid-template-columns: 3rem minmax(0, 1fr);
+    column-gap: var(--s-2);
+  }
+
+  /* Keep the control dock (mute / voice / avatars / End) in reach while the
+     tall live card is scrolled through on a phone. */
+  .dock-band {
+    position: sticky;
+    bottom: 0;
+    z-index: 20;
+    margin-inline: calc(-1 * var(--space-sm));
+    padding: var(--space-xs) var(--space-sm) calc(var(--space-xs) + env(safe-area-inset-bottom, 0px));
+    background-color: var(--surface);
+  }
+
+  .dock-btn {
+    padding: 0 var(--space-xs);
+    gap: var(--space-2xs);
+    font-size: var(--fs-xs);
+  }
+
+  .dock-end-btn {
+    padding: 0 var(--space-sm);
+    font-size: var(--fs-xs);
+  }
+
+  .dock-end-group {
+    position: relative;
+    padding-inline-start: var(--space-2xs);
+    background-color: var(--surface-well);
+  }
+
+  .dock-end-group::before {
+    content: '';
+    position: absolute;
+    inset-inline-start: -18px;
+    top: 0;
+    bottom: 0;
+    width: 18px;
+    pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--surface-well));
+  }
+
+  [dir='rtl'] .dock-end-group::before {
+    background: linear-gradient(to left, transparent, var(--surface-well));
+  }
+
+  /* Co-Creator: compact panes; brief actions become a 1 + 2 grid. */
+  .cocreator-card {
+    gap: var(--s-3);
+  }
+
+  .cc-pane {
+    padding: var(--space-sm);
+    gap: var(--s-3);
+  }
+
+  .cc-textarea {
+    max-height: 40dvh;
+  }
+
+  .cc-brief-box {
+    padding: var(--space-sm);
+    gap: var(--s-2);
+  }
+
+  .cc-sync-strip {
+    padding: var(--space-sm);
+  }
+
+  .cc-pane-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2xs);
+  }
+
+  .cc-pane-tab {
+    padding: var(--space-2xs) var(--space-xs);
+    font-size: var(--fs-xs);
+    line-height: 1.25;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .cc-brief-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-2);
+  }
+
+  .cc-brief-actions > .cc-btn {
+    width: 100%;
+    padding-inline: var(--space-xs);
+    white-space: normal;
+    line-height: 1.2;
+  }
+
+  .cc-brief-actions > .cc-btn:first-child {
+    grid-column: 1 / -1;
+  }
+
+  /* Post recap: tighter card rhythm. */
+  .post-stage-card {
+    gap: var(--s-4);
+  }
+
+  .post-section {
+    gap: var(--s-3);
+  }
+
+  .pin-item {
+    padding: var(--space-xs);
+  }
+
+  .pins-grid {
+    gap: var(--s-3);
+  }
+}
+
+@media (max-width: 22.5rem) {
+  /* Narrow phones: give the brand room by dropping the focus word from the
+     live chip (the clock stays) and stepping the wordmark down a size. */
+  .live-meta-text {
+    display: none;
+  }
+
+  .wordmark {
+    font-size: var(--fs-sm);
+  }
+
+  .wordmark-icon {
+    width: 20px;
+    height: 20px;
+  }
+}
