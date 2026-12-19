@@ -71,10 +71,7 @@ const Inochi2DCanvas = React.lazy(() =>
 );
 
 const INOCHI_SOURCE_URL = 'https://github.com/Inochi2D/example-models';
-const OSA_SOURCE_URL = 'https://www.opensourceavatars.com/';
-const VROID_SAMPLES_URL = 'https://github.com/madjin/vrm-samples';
 const WORKER_URL = '/mediapipe/tracking-worker.js';
-const MIKO_TERMS_URL = 'https://miko.aituberonair.com/#terms';
 const MAX_AVATAR_BYTES = 128 * 1024 * 1024;
 
 export type AvatarSource =
@@ -103,7 +100,6 @@ export interface AvatarStudioProps {
   liveVoiceActive?: boolean;
   allowHotkeys?: boolean;
   title?: string;
-  hideCredit?: boolean;
   enabled?: boolean;
   onToggleEnabled?: () => void;
 }
@@ -211,7 +207,6 @@ export function AvatarStudio({
   liveVoiceActive = false,
   allowHotkeys = true,
   title,
-  hideCredit = false,
   enabled = true,
   onToggleEnabled,
 }: AvatarStudioProps) {
@@ -1232,54 +1227,12 @@ export function AvatarStudio({
         </div>
       )}
 
-      {!isCompact && !hideCredit && (
+      {(source.kind === 'aka' || source.kind === 'midori') && !isCompact && (
         <p className="avatar-credit-line">
-          <span>{t.avatarPrivacy}</span>
-          {source.kind === 'sample' && (
-            <>
-              
-              <span>{t.avatarCredit} </span>
-              <a href={MIKO_TERMS_URL} target="_blank" rel="noopener noreferrer">
-                {t.avatarTerms}
-              </a>
-            </>
-          )}
-          {source.kind === 'aka' && (
-            <>
-              
-              <span>{t.partnerCreditAka} </span>
-              <a href={INOCHI_SOURCE_URL} target="_blank" rel="noopener noreferrer">
-                Inochi2D
-              </a>
-            </>
-          )}
-          {source.kind === 'midori' && (
-            <>
-              
-              <span>{t.partnerCreditMidori} </span>
-              <a href={INOCHI_SOURCE_URL} target="_blank" rel="noopener noreferrer">
-                Inochi2D
-              </a>
-            </>
-          )}
-          {source.kind === 'leafboy' && (
-            <>
-              
-              <span>{t.partnerCreditLeafBoy} </span>
-              <a href={OSA_SOURCE_URL} target="_blank" rel="noopener noreferrer">
-                Open Source Avatars
-              </a>
-            </>
-          )}
-          {source.kind === 'male' && (
-            <>
-              
-              <span>{t.partnerCreditMale} </span>
-              <a href={VROID_SAMPLES_URL} target="_blank" rel="noopener noreferrer">
-                VRoid Samples
-              </a>
-            </>
-          )}
+          <span>{source.kind === 'aka' ? t.partnerCreditAka : t.partnerCreditMidori} </span>
+          <a href={INOCHI_SOURCE_URL} target="_blank" rel="noopener noreferrer">
+            Inochi2D
+          </a>
         </p>
       )}
     </div>
