@@ -30,12 +30,15 @@ const Inochi2DCanvas = React.lazy(() =>
   import('./Inochi2DCanvas.tsx').then((module) => ({ default: module.Inochi2DCanvas })),
 );
 
+// Content-version query so browsers that cached the earlier, much larger binaries
+// (served with a 1-day max-age) pick up the optimised files immediately.
+const MODEL_VERSION = 'v2-opt';
 export const AKA_MODEL_URL = '/inochi2d/models/Aka.original-rig.inx';
 export const AKA_MOTION_URL = '/inochi2d/models/Aka.original.motion.json';
 export const MIDORI_MODEL_URL = '/inochi2d/models/Midori.inx';
-export const LEAFBOY_MODEL_URL = '/vrm/LeafBoy.vrm';
-export const MALE_MODEL_URL = '/vrm/HairSample_Male.vrm';
-export const PARTNER_CLASSIC_URL = '/miko.mavatar';
+export const LEAFBOY_MODEL_URL = `/vrm/LeafBoy.vrm?${MODEL_VERSION}`;
+export const MALE_MODEL_URL = `/vrm/HairSample_Male.vrm?${MODEL_VERSION}`;
+export const PARTNER_CLASSIC_URL = `/miko.mavatar?${MODEL_VERSION}`;
 
 const AKA_SOURCE_URL = 'https://github.com/Inochi2D/example-models';
 const OSA_SOURCE_URL = 'https://www.opensourceavatars.com/';
