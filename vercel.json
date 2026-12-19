@@ -12,9 +12,15 @@
       ]
     },
     {
-      "source": "/(inochi2d|vrm|mediapipe)/(.*)",
+      "source": "/(inochi2d|vrm|mediapipe|fonts)/(.*)",
       "headers": [
-        { "key": "Cache-Control", "value": "public, max-age=86400" }
+        { "key": "Cache-Control", "value": "public, max-age=604800, stale-while-revalidate=86400" }
+      ]
+    },
+    {
+      "source": "/miko.mavatar",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=604800, stale-while-revalidate=86400" }
       ]
     },
     {
