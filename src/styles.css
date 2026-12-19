@@ -6143,6 +6143,112 @@ input {
   }
 }
 
+/* Live-chat ⇄ Co-Creator sync strip: the top conversation and the analysis
+   workspace below read the same brief, answers, advice and chat turns. */
+.cc-sync-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background-color: var(--surface-well);
+  color: var(--text-primary);
+}
+
+.cc-sync-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.cc-sync-title {
+  font-family: var(--font-body);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.cc-sync-badge {
+  margin-inline-start: auto;
+}
+
+.cc-sync-hint,
+.cc-sync-empty {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+}
+
+.cc-sync-hint {
+  color: var(--text-secondary);
+}
+
+.cc-sync-empty {
+  color: var(--text-muted);
+}
+
+.cc-sync-chat {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.cc-sync-turn {
+  display: flex;
+  gap: var(--s-2);
+  min-width: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+
+.cc-sync-who {
+  flex: 0 0 auto;
+  min-width: 2.6rem;
+  padding-top: 0.1em;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.cc-sync-turn--user .cc-sync-who {
+  color: var(--accent);
+}
+
+.cc-sync-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.cc-sync-turn--assistant .cc-sync-text {
+  color: var(--text-secondary);
+}
+
+.cc-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+@media (max-width: 30rem) {
+  .cc-sync-strip {
+    padding: var(--s-2);
+  }
+
+  .cc-sync-turn {
+    flex-direction: column;
+    gap: var(--space-2xs);
+  }
+}
+
 /* Optional API key: manual key input in the dialog + smart badge state */
 .header-key-btn--added {
   border-color: var(--success-line);

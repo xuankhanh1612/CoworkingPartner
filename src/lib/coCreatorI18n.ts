@@ -31,6 +31,12 @@ export interface CoCreatorStrings {
   freeBadge: string;
   historyBtn: string;
   sendToPartnerBtn: string;
+  syncTitle: string;
+  syncHint: string;
+  syncChatBadge: (count: number) => string;
+  syncFromChatBtn: string;
+  chatEmptyHint: string;
+  syncYouLabel: string;
   modes: {
     image: string;
     story: string;
@@ -153,6 +159,14 @@ const VI_STRINGS: CoCreatorStrings = {
   freeBadge: 'AI miễn phí, Không cần key',
   historyBtn: 'Lịch sử',
   sendToPartnerBtn: 'Gửi tới Miko AI',
+  syncTitle: 'Đồng bộ với cuộc trò chuyện trực tiếp',
+  syncHint:
+    'Miko ở trên đọc cùng brief, câu trả lời và tư vấn này; các lượt trò chuyện ở trên cũng được đưa vào phân tích và tư vấn bên dưới.',
+  syncChatBadge: (count: number) => `${count} lượt trò chuyện đã đồng bộ`,
+  syncFromChatBtn: 'Đưa cuộc trò chuyện vào Brief',
+  chatEmptyHint:
+    'Chưa có lượt trò chuyện nào. Hãy nhắn cho Miko ở phía trên — nội dung sẽ tự đồng bộ xuống đây.',
+  syncYouLabel: 'Bạn',
   modes: {
     image: 'Hình ảnh',
     story: 'Câu chuyện',
@@ -292,6 +306,13 @@ const JA_STRINGS: CoCreatorStrings = {
   freeBadge: '無料AI, キー不要',
   historyBtn: '履歴',
   sendToPartnerBtn: 'Miko AIへ送信',
+  syncTitle: 'ライブ会話と同期',
+  syncHint:
+    '上のミコは同じブリーフ・回答・アドバイスを共有し、上の会話も下の分析と提案に取り込まれます。',
+  syncChatBadge: (count: number) => `${count} 件の会話を同期済み`,
+  syncFromChatBtn: '会話をブリーフに取り込む',
+  chatEmptyHint: '会話はまだありません。上でミコに話しかけると自動的にここへ同期されます。',
+  syncYouLabel: 'あなた',
   modes: {
     image: '画像',
     story: 'ストーリー',
@@ -431,6 +452,13 @@ const EN_STRINGS: CoCreatorStrings = {
   freeBadge: 'Free AI, No key',
   historyBtn: 'History',
   sendToPartnerBtn: 'Send to Miko AI',
+  syncTitle: 'Synced with the live conversation',
+  syncHint:
+    'Miko above reads the same brief, answers and advice, and the live conversation flows into the analysis and advice below.',
+  syncChatBadge: (count: number) => `${count} chat turns synced`,
+  syncFromChatBtn: 'Use conversation as brief',
+  chatEmptyHint: 'No conversation yet. Message Miko above and it will sync down here automatically.',
+  syncYouLabel: 'You',
   modes: {
     image: 'Image',
     story: 'Story',

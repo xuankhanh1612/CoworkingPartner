@@ -8,6 +8,7 @@
 import { FREE_AI_TIMEOUT_MS, freeAiCompleteDetailed, type FreeAiEngineKind } from './freeAi.ts';
 import { getUserApiKey } from './userApiKey.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './languages.js';
+import { getCoCreatorStrings } from './coCreatorI18n.ts';
 
 export type CoCreatorMode = 'image' | 'story' | 'video' | 'game-portal';
 export type Proactiveness = 'low' | 'medium' | 'high';
@@ -125,6 +126,22 @@ export interface CoCreatorHistoryEntry {
   belief: BeliefState;
   clarifications: ClarificationItem[];
   advice: AdviceCard | null;
+}
+
+/** One turn of the live conversation with Miko, mirrored into the Co-Creator. */
+export interface CoCreatorChatTurn {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+/** Working context the live partner (Miko) and the Co-Creator share. */
+export interface CoCreatorContextState {
+  mode: CoCreatorMode;
+  prompt: string;
+  promptTouched?: boolean;
+  refinedPrompt?: string | null;
+  clarifications?: ClarificationItem[];
+  advice?: AdviceCard | null;
 }
 
 export const GAME_PORTAL_ORDERS: readonly GamePortalOrder[] = [
@@ -253,6 +270,88 @@ function localizedLabel(language: LanguageCode, vi: string, ja: string, en: stri
   if (code === 'vi') return vi;
   if (code === 'ja') return ja;
   return en;
+}
+
+export const CO_CREATOR_CHAT_LIMIT = 24;
+
+/** Keep the shared live chat thread bounded and free of banned token wording. */
+export function appendCoCreatorChatTurn(
+  turns: CoCreatorChatTurn[],
+  turn: CoCreatorChatTurn,
+  limit = CO_CREATOR_CHAT_LIMIT,
+): CoCreatorChatTurn[] {
+  const text = sanitizeNoCryptoText(turn.text || '').trim().slice(0, 600);
+  if (!text) return turns;
+  return [...turns, { role: turn.role, text }].slice(-limit);
+}
+
+/** Compact transcript of the live conversation handed to the Co-Creator AI calls. */
+export function buildLiveConversationContext(
+  turns: CoCreatorChatTurn[],
+  limit = 8,
+): string {
+  return turns
+    .filter((turn) => turn && typeof turn.text === 'string' && turn.text.trim().length > 0)
+    .slice(-limit)
+    .map((turn) => `${turn.role === 'user' ? 'User' : 'Miko'}: ${sanitizeNoCryptoText(turn.text).trim().slice(0, 260)}`)
+    .join(' | ');
+}
+
+/** Format the live conversation as an editable brief so it can seed the Co-Creator. */
+export function formatLiveConversationForBrief(
+  turns: CoCreatorChatTurn[],
+  language: LanguageCode,
+): string {
+  const heading = localizedLabel(
+    language,
+    'Cuộc trò chuyện trực tiếp với Miko',
+    'ミコとのライブ会話',
+    'Live conversation with Miko',
+  );
+  const youLabel = localizedLabel(language, 'Bạn', 'あなた', 'You');
+  const lines = turns
+    .filter((turn) => turn && typeof turn.text === 'string' && turn.text.trim().length > 0)
+    .slice(-12)
+    .map((turn) => {
+      const who = turn.role === 'user' ? youLabel : 'Miko';
+      return `- ${who}: ${sanitizeNoCryptoText(turn.text).trim().slice(0, 280)}`;
+    });
+  return lines.length > 0 ? `${heading}:\n${lines.join('\n')}` : '';
+}
+
+/**
+ * Context block appended to Miko's system prompt and shared with the
+ * Co-Creator: the active brief, refined draft, answered clarifications and
+ * the latest advice card. Empty when nothing meaningful has been produced yet.
+ */
+export function buildCoCreatorPartnerContext(
+  state: CoCreatorContextState | null | undefined,
+  language: LanguageCode,
+): string {
+  if (!state) return '';
+  const strings = getCoCreatorStrings(language);
+  const parts: string[] = [];
+  const brief = sanitizeNoCryptoText(state.prompt || '').trim();
+  const briefActive = brief.length > 0 && (state.promptTouched ?? true);
+  if (briefActive) {
+    parts.push(`Mode: ${strings.modes[state.mode]} | Brief: ${brief.slice(0, 600)}`);
+  }
+  if (state.refinedPrompt) {
+    parts.push(`Refined brief: ${sanitizeNoCryptoText(state.refinedPrompt).trim().slice(0, 600)}`);
+  }
+  const answers = (state.clarifications ?? [])
+    .filter((q) => !q.skipped && q.answer && q.answer.trim().length > 0)
+    .slice(0, 4)
+    .map((q) => `${sanitizeNoCryptoText(q.question)} -> ${sanitizeNoCryptoText(q.answer!)}`);
+  if (answers.length > 0) {
+    parts.push(`Clarifications: ${answers.join(' | ')}`);
+  }
+  const advice = state.advice;
+  if (advice) {
+    const bits = [advice.title, advice.summary, ...advice.recommendations.slice(0, 2)].filter(Boolean);
+    parts.push(`Advice: ${sanitizeNoCryptoText(bits.join(' — ')).slice(0, 500)}`);
+  }
+  return parts.join(' | ');
 }
 
 export function buildLocalBeliefState(
@@ -655,13 +754,14 @@ export async function analyzePromptWithFreeAi(params: {
   mode: CoCreatorMode;
   proactiveness: Proactiveness;
   language: LanguageCode;
+  liveContext?: string;
   signal?: AbortSignal;
 }): Promise<{
   belief: BeliefState;
   clarifications: ClarificationItem[];
   engine: FreeAiEngineKind;
 }> {
-  const { prompt, mode, proactiveness, language, signal } = params;
+  const { prompt, mode, proactiveness, language, liveContext, signal } = params;
   const code = normalizeLanguage(language);
   const langName = getLanguageInfo(code).englishName;
   const cleanPrompt = sanitizeNoCryptoText(prompt);
@@ -677,7 +777,7 @@ export async function analyzePromptWithFreeAi(params: {
   try {
     const { text: raw, engine } = await completeWithFreeAi(
       system,
-      `Mode: ${mode} | Proactiveness: ${proactiveness} | Brief: ${cleanPrompt}`,
+      `Mode: ${mode} | Proactiveness: ${proactiveness} | Brief: ${cleanPrompt}${liveContext ? ` | Live conversation with Miko: ${liveContext}` : ''}`,
       signal,
     );
     const parsed = extractJsonObject<{
@@ -745,9 +845,10 @@ export async function generateFreeCoCreatorAdvice(params: {
   belief: BeliefState;
   clarifications: ClarificationItem[];
   language: LanguageCode;
+  liveContext?: string;
   signal?: AbortSignal;
 }): Promise<AdviceCard> {
-  const { prompt, mode, belief, clarifications, language, signal } = params;
+  const { prompt, mode, belief, clarifications, language, liveContext, signal } = params;
   const code = normalizeLanguage(language);
   const langName = getLanguageInfo(code).englishName;
   const cleanPrompt = sanitizeNoCryptoText(prompt);
@@ -767,7 +868,7 @@ export async function generateFreeCoCreatorAdvice(params: {
   try {
     const { text: raw, engine } = await completeWithFreeAi(
       system,
-      `Mode: ${mode} | Brief: ${cleanPrompt} | Entities: ${belief.entities.map((e) => e.name).join(', ')} | Answers: ${qaLines || 'none'}`,
+      `Mode: ${mode} | Brief: ${cleanPrompt} | Entities: ${belief.entities.map((e) => e.name).join(', ')} | Answers: ${qaLines || 'none'}${liveContext ? ` | Live conversation with Miko: ${liveContext}` : ''}`,
       signal,
     );
     const parsed = extractJsonObject<{
@@ -813,9 +914,10 @@ export async function refineBriefWithFreeAi(params: {
   belief: BeliefState;
   clarifications: ClarificationItem[];
   language: LanguageCode;
+  liveContext?: string;
   signal?: AbortSignal;
 }): Promise<{ text: string; engine: FreeAiEngineKind }> {
-  const { prompt, mode, belief, clarifications, language, signal } = params;
+  const { prompt, mode, belief, clarifications, language, liveContext, signal } = params;
   const code = normalizeLanguage(language);
   const langName = getLanguageInfo(code).englishName;
   const cleanPrompt = sanitizeNoCryptoText(prompt);
@@ -833,7 +935,7 @@ export async function refineBriefWithFreeAi(params: {
   try {
     const { text: raw, engine } = await completeWithFreeAi(
       system,
-      `Mode: ${mode} | Original: ${cleanPrompt} | Clarifications: ${answers || 'none'} | Graph: ${belief.entities.map((e) => e.name).join(', ')}`,
+      `Mode: ${mode} | Original: ${cleanPrompt} | Clarifications: ${answers || 'none'} | Graph: ${belief.entities.map((e) => e.name).join(', ')}${liveContext ? ` | Live conversation with Miko: ${liveContext}` : ''}`,
       signal,
     );
     const cleaned = sanitizeNoCryptoText(raw);
