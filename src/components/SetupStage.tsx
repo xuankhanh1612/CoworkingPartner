@@ -8,7 +8,6 @@
 import type { LiveExpression } from 'mesh-avatar';
 import React, { useRef } from 'react';
 import type { TranslationCatalog } from '../lib/avatarI18n.ts';
-import { FREE_AI_LABEL } from '../lib/freeAi.ts';
 import type { LanguageCode } from '../lib/languages.js';
 import { FOCUS_MODES, type FocusId } from '../lib/voices.js';
 import { AvatarStudio, type AvatarStudioConfig } from './AvatarStudio.tsx';
@@ -245,12 +244,6 @@ export function SetupStage({
               beneath the button it describes */}
           <p className="setup-subtitle setup-cta-note">
             {t.subtitleLine1} {t.subtitleLine2}
-          </p>
-
-          <p className="setup-disclaimer">
-            {hasApiKey
-              ? `${t.keyModalTitleConnected} · ${t.smartAiBadge}`
-              : `${t.noKeyNeeded} ${FREE_AI_LABEL}`}
           </p>
         </div>
       </div>

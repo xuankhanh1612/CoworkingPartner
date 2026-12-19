@@ -1145,13 +1145,6 @@ input {
   color: var(--text-secondary);
 }
 
-.setup-disclaimer {
-  margin: var(--space-2xs) 0 0;
-  text-align: center;
-  font-size: var(--fs-xs);
-  color: var(--text-muted);
-}
-
 .setup-model-caption {
   margin: 0;
   text-align: center;

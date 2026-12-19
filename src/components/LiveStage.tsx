@@ -409,7 +409,6 @@ export function LiveStage({
                         variant="companion"
                         getLiveVoiceSpectrum={getUserSpectrum}
                         liveVoiceActive={activeSpeaker === 'you'}
-                        hideCredit
                       />
                     </div>
                   )}
@@ -449,7 +448,6 @@ export function LiveStage({
                         getLiveVoiceSpectrum={getUserSpectrum}
                         liveVoiceActive={activeSpeaker === 'you'}
                         allowHotkeys={false}
-                        hideCredit
                       />
                     </div>
                   )}
