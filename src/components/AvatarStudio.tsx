@@ -34,7 +34,7 @@ import {
   type CameraState,
   type MicTestState,
 } from '../avatar/media.ts';
-import { resolveAvatarBgColor, spectrumRmsLevel } from '../avatar/settings.ts';
+import { resolveAvatarBgColor } from '../avatar/settings.ts';
 import { FacePose, type TrackingOptions } from '../avatar/tracking.ts';
 import type { TranslationCatalog } from '../lib/avatarI18n.ts';
 import { CropMarks } from './CropMarks.tsx';
@@ -96,8 +96,8 @@ export interface AvatarStudioProps {
   config: AvatarStudioConfig;
   onConfigChange: (patch: Partial<AvatarStudioConfig>) => void;
   variant?: 'studio' | 'companion' | 'hero';
-  getLiveVoiceSpectrum?: () => Uint8Array | null;
-  liveVoiceActive?: boolean;
+  /** Real microphone level from the user's own voice (live stage continuous capture). */
+  getUserVoiceLevel?: () => { level: number; speaking: boolean };
   allowHotkeys?: boolean;
   title?: string;
   enabled?: boolean;
@@ -203,8 +203,7 @@ export function AvatarStudio({
   config,
   onConfigChange,
   variant = 'studio',
-  getLiveVoiceSpectrum,
-  liveVoiceActive = false,
+  getUserVoiceLevel,
   allowHotkeys = true,
   title,
   enabled = true,
@@ -244,16 +243,37 @@ export function AvatarStudio({
     trackingOptions,
     micGain,
     micState,
-    getLiveVoiceSpectrum,
-    liveVoiceActive,
+    getUserVoiceLevel,
   });
   controlsRef.current = {
     trackingOptions,
     micGain,
     micState,
-    getLiveVoiceSpectrum,
-    liveVoiceActive,
+    getUserVoiceLevel,
   };
+
+  // The user's own microphone drives this avatar's mouth — never the AI partner's voice.
+  const userSpeakingRef = useRef(false);
+  const [userSpeaking, setUserSpeaking] = useState(false);
+  const sampleUserVoice = useCallback((now: number): { level: number; speaking: boolean } => {
+    const ctrl = controlsRef.current;
+    let level = 0;
+    let speaking = false;
+    if (ctrl.getUserVoiceLevel) {
+      const v = ctrl.getUserVoiceLevel();
+      level = v?.level ?? 0;
+      speaking = Boolean(v?.speaking);
+    } else if (ctrl.micState === 'on') {
+      const v = micRef.current?.sample(ctrl.micGain, now);
+      level = v?.level ?? 0;
+      speaking = Boolean(v?.speaking);
+    }
+    if (speaking !== userSpeakingRef.current) {
+      userSpeakingRef.current = speaking;
+      setUserSpeaking(speaking);
+    }
+    return { level, speaking };
+  }, []);
 
   const lightRef = useRef(lighting);
   lightRef.current = lighting;
@@ -391,18 +411,7 @@ export function AvatarStudio({
           value.setAutoMotion(!sampled.tracking);
           value.setParameters(sampled.params, sampled.weight, sampled.parameterWeights);
 
-          let level = 0;
-          let speaking = false;
-
-          if (ctrl.getLiveVoiceSpectrum) {
-            const bins = ctrl.getLiveVoiceSpectrum();
-            level = spectrumRmsLevel(bins, 1.8);
-            speaking = Boolean(ctrl.liveVoiceActive) || level > 0.06;
-          } else if (ctrl.micState === 'on') {
-            const v = micRef.current?.sample(ctrl.micGain, now);
-            level = v?.level ?? 0;
-            speaking = Boolean(v?.speaking);
-          }
+          const { level, speaking } = sampleUserVoice(now);
 
           if (speaking !== lastSpeaking) {
             lastSpeaking = speaking;
@@ -446,17 +455,7 @@ export function AvatarStudio({
       setTracking(sampled.tracking);
     }
 
-    let level = 0;
-    let speaking = false;
-    if (ctrl.getLiveVoiceSpectrum) {
-      const bins = ctrl.getLiveVoiceSpectrum();
-      level = spectrumRmsLevel(bins, 1.8);
-      speaking = Boolean(ctrl.liveVoiceActive) || level > 0.06;
-    } else if (ctrl.micState === 'on') {
-      const v = micRef.current?.sample(ctrl.micGain, now);
-      level = v?.level ?? 0;
-      speaking = Boolean(v?.speaking);
-    }
+    const { level, speaking } = sampleUserVoice(now);
 
     const p = sampled.params;
     return {
@@ -472,7 +471,7 @@ export function AvatarStudio({
       voiceLevel: level,
       speaking,
     };
-  }, []);
+  }, [sampleUserVoice]);
 
   // Apply lighting live
   useEffect(() => {
@@ -640,7 +639,7 @@ export function AvatarStudio({
                   modelUrl={inochiModelUrl}
                   motionUrl={inochiMotionUrl}
                   expression={expression}
-                  speaking={Boolean(liveVoiceActive)}
+                  speaking={userSpeaking}
                   thinking={false}
                   getTrackingFrame={getInochiTrackingFrame}
                   ariaLabel={sourceLabel}
@@ -653,7 +652,7 @@ export function AvatarStudio({
                 <VrmCanvas
                   modelUrl={vrmModelUrl}
                   expression={expression}
-                  speaking={Boolean(liveVoiceActive)}
+                  speaking={userSpeaking}
                   thinking={false}
                   getTrackingFrame={getInochiTrackingFrame}
                   ariaLabel={sourceLabel}
@@ -1029,7 +1028,7 @@ export function AvatarStudio({
                 </label>
               </div>
 
-              {!getLiveVoiceSpectrum && (
+              {!getUserVoiceLevel && (
                 <div className="avatar-mic-test-row">
                   <button
                     type="button"

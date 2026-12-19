@@ -19,6 +19,7 @@ import {
   saveAvatarBg,
   saveAvatarLighting,
 } from './avatar/settings.ts';
+import { UserVoiceLevelCapture } from './avatar/media.ts';
 import { ApiKeyModal } from './components/ApiKeyModal.tsx';
 import type { AvatarStudioConfig } from './components/AvatarStudio.tsx';
 import {
@@ -351,6 +352,9 @@ function WorkspaceApp({
   // Mutable refs for speech, history, media
   const speakerRef = useRef<FreeVoiceSpeaker | null>(null);
   const recognizerRef = useRef<FreeSpeechRecognizer | null>(null);
+  // User's own microphone RMS for the camera avatar's lip-sync (independent of the AI partner).
+  const userVoiceRef = useRef<UserVoiceLevelCapture | null>(null);
+  if (!userVoiceRef.current) userVoiceRef.current = new UserVoiceLevelCapture();
   const chatHistoryRef = useRef<FreeAiTurn[]>([]);
   // Shared live-conversation thread mirrored into the Co-Creator panel below.
   const [coCreatorChat, setCoCreatorChat] = useState<CoCreatorChatTurn[]>([]);
@@ -560,6 +564,7 @@ function WorkspaceApp({
     chatAbortRef.current = null;
     speakerRef.current?.stop();
     recognizerRef.current?.stop();
+    userVoiceRef.current?.stop();
     setSpeechListening(false);
     setSpeechInterim('');
     setPartnerSpeaking(false);
@@ -738,6 +743,10 @@ function WorkspaceApp({
           mutedRef.current = true;
         }
 
+        // Continuous real-mic level for the user's own avatar lip-sync.
+        // Never uses partner TTS audio: only the user's voice moves this avatar's mouth.
+        if (!qaMode) void userVoiceRef.current?.start();
+
         transitionToStage('live');
 
         // Greet immediately — no API key / no setup wait
@@ -789,10 +798,12 @@ function WorkspaceApp({
     setMuted(nextMuted);
     if (nextMuted) {
       recognizerRef.current?.stop();
+      userVoiceRef.current?.stop();
     } else {
       recognizerRef.current?.start(languageRef.current);
+      if (!qaMode) void userVoiceRef.current?.start();
     }
-  }, []);
+  }, [qaMode]);
 
   const handleToggleVoiceReply = useCallback(() => {
     setVoiceReplyEnabled((prev) => {
@@ -1088,6 +1099,12 @@ function WorkspaceApp({
     transitionToStage('setup');
   }, [startFreshProjectId, transitionToStage]);
 
+  const getUserVoiceLevel = useCallback(() => {
+    // While the AI partner is speaking (TTS), never let its audio bleed into the
+    // user's own avatar mouth — the camera avatar only lip-syncs to the user.
+    if (speakerRef.current?.isSpeaking()) return { level: 0, speaking: false };
+    return userVoiceRef.current?.sample(performance.now()) ?? { level: 0, speaking: false };
+  }, []);
   const getPartnerVoiceLevel = useCallback(() => speakerRef.current?.getLevel() ?? 0, []);
   const getGeminiSpectrum = useCallback(() => speakerRef.current?.getSpectrum() ?? null, []);
   const getUserSpectrum = useCallback(() => {
@@ -1229,6 +1246,7 @@ function WorkspaceApp({
           onReplayPartner={() => void speakerRef.current?.replay()}
           onStopPartnerSpeech={() => speakerRef.current?.stop()}
           getPartnerVoiceLevel={getPartnerVoiceLevel}
+          getUserVoiceLevel={qaMode ? undefined : getUserVoiceLevel}
           speechListening={speechListening}
           speechInterim={speechInterim}
           speechSupported={speechSupported}
