@@ -20,6 +20,7 @@ import {
   saveAvatarLighting,
 } from './avatar/settings.ts';
 import type { AvatarStudioConfig } from './components/AvatarStudio.tsx';
+import { CoCreatorPanel } from './components/CoCreatorPanel.tsx';
 import { CoWorkingIcon } from './components/Icons.tsx';
 import { LanguageToggle } from './components/LanguageToggle.tsx';
 import { LiveStage } from './components/LiveStage.tsx';
@@ -776,6 +777,7 @@ function WorkspaceApp({
             onStartConversation={() => void beginLiveSession(false)}
             onShareScreenAndStart={() => void beginLiveSession(true)}
           />
+          <CoCreatorPanel language={language} />
         </main>
       )}
 
@@ -830,6 +832,18 @@ function WorkspaceApp({
           onPinFrame={handlePinFrame}
           onEnd={() => void handleEndSession()}
         />
+      )}
+
+      {stage === 'live' && (
+        <div className="cocreator-live-host">
+          <CoCreatorPanel
+            language={language}
+            onSendToPartner={(msg) => {
+              void sendUserMessage(msg);
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+          />
+        </div>
       )}
 
       {stage === 'post' && (
