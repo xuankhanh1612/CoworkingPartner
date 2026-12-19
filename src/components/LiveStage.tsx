@@ -2,16 +2,17 @@
  * @license
  * SPDX-License-Identifier: Apache-2.0
 */
-// Live stage ("Over the shoulder"): 16:9 artboard with top/bottom ruler frame,
-// outside crop marks that flash on actual frame send, reserved grounded sources row,
-// 3-row rolling captions, floating Document PiP / Video PiP fallback, and grouped controls dock.
+// Live stage: dual-avatar arena (You + AI Partner), optional screen share with
+// split-dual layout, 3-row rolling captions, free AI text & voice composer,
+// floating Document PiP HUD, and grouped controls dock. Zero API key required.
 
+import type { LiveExpression } from 'mesh-avatar';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { TranslationCatalog } from '../lib/avatarI18n.ts';
 import type { CaptionAnnouncement, CaptionRow } from '../lib/captions.js';
-import { sanitizeHttpUrl, type GroundingSource } from '../lib/grounding.js';
-import { formatMessage, getTranslations } from '../lib/i18n.js';
 import type { LanguageCode } from '../lib/languages.js';
+import { AvatarStudio, type AvatarStudioConfig } from './AvatarStudio.tsx';
 import { CropMarks, type CropMarkState } from './CropMarks.tsx';
 import {
   CheckIcon,
@@ -19,9 +20,14 @@ import {
   MicOffIcon,
   PinIcon,
   PopOutIcon,
+  SendIcon,
   SwitchWindowIcon,
+  UserIcon,
+  VolumeIcon,
+  VolumeOffIcon,
 } from './Icons.tsx';
 import { MockArtboardCanvas, type MockCanvasVariant } from './MockArtboardCanvas.tsx';
+import { PartnerAvatar, type PartnerAvatarSource } from './PartnerAvatar.tsx';
 import { PipHud } from './PipHud.tsx';
 import { RollingCaptions } from './RollingCaptions.tsx';
 import { RulerCanvas } from './RulerCanvas.tsx';
@@ -36,6 +42,31 @@ interface FlyingPinState {
 }
 
 export interface LiveStageProps {
+  language: LanguageCode;
+  t: TranslationCatalog;
+  avatarConfig: AvatarStudioConfig;
+  onAvatarConfigChange: (patch: Partial<AvatarStudioConfig>) => void;
+  partnerSource: PartnerAvatarSource;
+  onPartnerSourceChange: (source: PartnerAvatarSource) => void;
+  partnerExpression: LiveExpression;
+  onPartnerExpressionChange: (expr: LiveExpression) => void;
+  userAvatarEnabled: boolean;
+  onToggleUserAvatar: () => void;
+  partnerAvatarEnabled: boolean;
+  onTogglePartnerAvatar: () => void;
+  partnerSpeaking: boolean;
+  partnerThinking: boolean;
+  partnerCaption: string;
+  hasPartnerReplay: boolean;
+  voiceReplyEnabled: boolean;
+  onToggleVoiceReply: () => void;
+  onReplayPartner: () => void;
+  onStopPartnerSpeech: () => void;
+  getPartnerVoiceLevel: () => number;
+  speechListening: boolean;
+  speechInterim: string;
+  speechSupported: boolean;
+  onSendText: (text: string) => void;
   stageClassName: string;
   screenStream: MediaStream | null;
   hasScreen: boolean;
@@ -44,15 +75,10 @@ export interface LiveStageProps {
   pinCount: number;
   cropFlash: boolean;
   videoFading: boolean;
-  connectionLost: boolean;
-  liveKeyError: boolean;
-  connectionMessage: string | null;
-  isAiStudioHost: boolean;
-  latestSources: GroundingSource[];
+  statusMessage: string | null;
   captionRows: CaptionRow[];
   captionAnnouncements: CaptionAnnouncement[];
   activeSpeaker: 'gemini' | 'you' | 'quiet';
-  language?: LanguageCode;
   videoRef: React.RefObject<HTMLVideoElement | null>;
   getUserSpectrum?: () => Uint8Array | null;
   getGeminiSpectrum?: () => Uint8Array | null;
@@ -65,27 +91,35 @@ export interface LiveStageProps {
   onToggleMute: () => void;
   onSwitchWindow: () => void;
   onPinFrame: () => string | null;
-  onChangeApiKey: () => void;
-  onReconnect: () => void;
   onEnd: () => void;
 }
 
-interface DocumentPipWindow extends Window {
-  document: Document;
-}
-
-interface DocumentPictureInPictureApi {
-  requestWindow: (options?: { width?: number; height?: number }) => Promise<DocumentPipWindow>;
-  window?: DocumentPipWindow | null;
-}
-
-declare global {
-  interface Window {
-    documentPictureInPicture?: DocumentPictureInPictureApi;
-  }
-}
-
 export function LiveStage({
+  language,
+  t,
+  avatarConfig,
+  onAvatarConfigChange,
+  partnerSource,
+  onPartnerSourceChange,
+  partnerExpression,
+  onPartnerExpressionChange,
+  userAvatarEnabled,
+  onToggleUserAvatar,
+  partnerAvatarEnabled,
+  onTogglePartnerAvatar,
+  partnerSpeaking,
+  partnerThinking,
+  partnerCaption,
+  hasPartnerReplay,
+  voiceReplyEnabled,
+  onToggleVoiceReply,
+  onReplayPartner,
+  onStopPartnerSpeech,
+  getPartnerVoiceLevel,
+  speechListening,
+  speechInterim,
+  speechSupported,
+  onSendText,
   stageClassName,
   screenStream,
   hasScreen,
@@ -94,15 +128,10 @@ export function LiveStage({
   pinCount,
   cropFlash,
   videoFading,
-  connectionLost,
-  liveKeyError,
-  connectionMessage,
-  isAiStudioHost,
-  latestSources,
+  statusMessage,
   captionRows,
   captionAnnouncements,
   activeSpeaker,
-  language,
   videoRef,
   getUserSpectrum,
   getGeminiSpectrum,
@@ -115,42 +144,23 @@ export function LiveStage({
   onToggleMute,
   onSwitchWindow,
   onPinFrame,
-  onChangeApiKey,
-  onReconnect,
   onEnd,
 }: LiveStageProps) {
-  const t = getTranslations(language);
-  const tRef = useRef(t);
-  tRef.current = t;
   const artboardBoxRef = useRef<HTMLDivElement | null>(null);
   const pinButtonRef = useRef<HTMLButtonElement | null>(null);
   const dockScrollRef = useRef<HTMLDivElement | null>(null);
-
+  const [draft, setDraft] = useState('');
   const [flyingPin, setFlyingPin] = useState<FlyingPinState | null>(null);
   const [justSavedSnapshot, setJustSavedSnapshot] = useState(false);
+  const [showAvatars, setShowAvatars] = useState(true);
   const savedTimerRef = useRef<number>(0);
   const flyingPinTimerRef = useRef<number>(0);
   const mountedRef = useRef(true);
   const pipOpeningRef = useRef(false);
   const [pipContainer, setPipContainer] = useState<HTMLElement | null>(null);
   const [dockOverflows, setDockOverflows] = useState(false);
-  const pipWindowRef = useRef<DocumentPipWindow | null>(null);
+  const pipWindowRef = useRef<Window | null>(null);
 
-  // Video PiP fallback refs
-  const [videoPipActive, setVideoPipActive] = useState(false);
-  const videoPipCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const videoPipElRef = useRef<HTMLVideoElement | null>(null);
-  const videoPipStreamRef = useRef<MediaStream | null>(null);
-  const videoPipTimerRef = useRef<number>(0);
-  const videoPipLeaveHandlerRef = useRef<(() => void) | null>(null);
-
-  // Latest state refs for the Video PiP canvas draw loop
-  const latestRowsRef = useRef(captionRows);
-  latestRowsRef.current = captionRows;
-  const hasScreenRef = useRef(hasScreen);
-  hasScreenRef.current = hasScreen;
-
-  // Bind MediaStream to live video element whenever stream changes
   useEffect(() => {
     const videoEl = videoRef.current;
     if (!videoEl) return;
@@ -171,16 +181,13 @@ export function LiveStage({
     };
   }, []);
 
-  // Show the mobile dock scroll-fade gradient ONLY when secondary controls actually overflow
   useEffect(() => {
     const scrollEl = dockScrollRef.current;
     if (!scrollEl) return;
-
     const updateOverflow = () => {
       const remaining = scrollEl.scrollWidth - scrollEl.clientWidth - scrollEl.scrollLeft;
       setDockOverflows(scrollEl.scrollWidth > scrollEl.clientWidth + 2 && remaining > 2);
     };
-
     updateOverflow();
     const observer = new ResizeObserver(updateOverflow);
     observer.observe(scrollEl);
@@ -193,7 +200,6 @@ export function LiveStage({
     };
   }, [hasScreen, pinCount]);
 
-  // Keyboard shortcuts: M to mute, Esc to end session (no confirmation modal)
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
@@ -206,247 +212,74 @@ export function LiveStage({
       ) {
         return;
       }
-
-      if ((event.key === 'm' || event.key === 'M') && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        if (event.repeat) return;
-        event.preventDefault();
-        onToggleMute();
-      } else if (event.key === 'Escape') {
+      if (event.key === 'Escape') {
         event.preventDefault();
         onEnd();
       }
     };
-
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onToggleMute, onEnd]);
-
-  const cleanupVideoPip = useCallback(() => {
-    if (videoPipTimerRef.current) {
-      window.clearInterval(videoPipTimerRef.current);
-      videoPipTimerRef.current = 0;
-    }
-    if (videoPipElRef.current && videoPipLeaveHandlerRef.current) {
-      videoPipElRef.current.removeEventListener('leavepictureinpicture', videoPipLeaveHandlerRef.current);
-      videoPipLeaveHandlerRef.current = null;
-    }
-    if (videoPipStreamRef.current) {
-      for (const track of videoPipStreamRef.current.getTracks()) {
-        track.stop();
-      }
-      videoPipStreamRef.current = null;
-    }
-    if (videoPipElRef.current) {
-      videoPipElRef.current.srcObject = null;
-    }
-    setVideoPipActive(false);
-  }, []);
+  }, [onEnd]);
 
   const closePip = useCallback(() => {
     if (pipWindowRef.current) {
       try {
         pipWindowRef.current.close();
       } catch {
-        // Ignore already closed PiP window.
+        // Ignore.
       }
       pipWindowRef.current = null;
       setPipContainer(null);
     }
+  }, []);
 
-    if (document.pictureInPictureElement && document.pictureInPictureElement === videoPipElRef.current) {
-      void document.exitPictureInPicture().catch(() => {});
-    }
-    cleanupVideoPip();
-  }, [cleanupVideoPip]);
-
-  // Clean up any open PiP window or capture stream when leaving the Live stage
-  useEffect(() => {
-    return () => {
-      closePip();
-    };
-  }, [closePip]);
-
-  const startVideoPipFallback = useCallback(async () => {
-    const canvas = videoPipCanvasRef.current;
-    const pipVideo = videoPipElRef.current;
-    if (!canvas || !pipVideo || typeof canvas.captureStream !== 'function') return;
-
-    cleanupVideoPip();
-    canvas.width = 640;
-    canvas.height = 360;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    let lastContentDraw = 0;
-
-    const renderPipFrame = (now: number) => {
-      if (now - lastContentDraw >= 500 || lastContentDraw === 0) {
-        lastContentDraw = now;
-        ctx.fillStyle = '#0A2A1B';
-        ctx.fillRect(0, 0, 640, 248);
-
-        const srcVideo = videoRef.current;
-        if (hasScreenRef.current && srcVideo && srcVideo.readyState >= 2 && srcVideo.videoWidth > 0) {
-          const vw = srcVideo.videoWidth;
-          const vh = srcVideo.videoHeight;
-          const scale = Math.min(640 / vw, 248 / vh);
-          const dw = vw * scale;
-          const dh = vh * scale;
-          const dx = (640 - dw) / 2;
-          const dy = (248 - dh) / 2;
-          ctx.fillStyle = '#000000';
-          ctx.fillRect(0, 0, 640, 248);
-          ctx.drawImage(srcVideo, dx, dy, dw, dh);
-        }
-      }
-
-      // 4px reactive ruler line at top edge of caption band (y = 248)
-      ctx.fillStyle = '#194832';
-      ctx.fillRect(0, 248, 640, 4);
-      const gBins = getGeminiSpectrum ? getGeminiSpectrum() : null;
-      if (gBins && gBins.length > 0) {
-        let sum = 0;
-        for (let i = 0; i < Math.min(32, gBins.length); i++) sum += gBins[i];
-        const norm = Math.min(1, sum / (32 * 180));
-        if (norm > 0.04) {
-          const activeW = Math.round(640 * norm);
-          ctx.fillStyle = '#F8D514';
-          ctx.fillRect((640 - activeW) / 2, 248, activeW, 4);
-        }
-      }
-
-      // Bottom 108px: deep stage band holding 3 caption rows
-      ctx.fillStyle = '#071F14';
-      ctx.fillRect(0, 252, 640, 108);
-
-      const visible = latestRowsRef.current.slice(-3);
-      const labels = tRef.current;
-      if (visible.length === 0) {
-        ctx.fillStyle = 'rgba(255, 238, 204, 0.52)';
-        ctx.font = '500 18px Geist, sans-serif';
-        ctx.fillText(labels.captionsEmpty, 20, 290);
-      } else {
-        visible.forEach((row, idx) => {
-          const y = 282 + idx * 30;
-          const label = row.speaker === 'gemini' ? labels.speakerGemini : labels.speakerYou;
-          ctx.fillStyle = row.speaker === 'gemini' ? '#F8D514' : '#FFEECC';
-          ctx.font = '600 14px Geist, sans-serif';
-          ctx.fillText(label, 18, y);
-
-          ctx.fillStyle = visible.length === 3 && idx === 0 ? 'rgba(255, 238, 204, 0.68)' : '#FFEECC';
-          ctx.font = '500 18px Geist, sans-serif';
-          let text = row.text;
-          while (text.length > 4 && ctx.measureText(text).width > 520) {
-            text = text.slice(1);
-          }
-          ctx.fillText(text, 92, y);
-        });
-      }
-    };
-
-    renderPipFrame(0);
-    videoPipTimerRef.current = window.setInterval(() => {
-      renderPipFrame(performance.now());
-    }, 33);
-
-    try {
-      const stream = canvas.captureStream(30);
-      videoPipStreamRef.current = stream;
-      pipVideo.srcObject = stream;
-      await pipVideo.play();
-      if (!mountedRef.current) {
-        cleanupVideoPip();
-        return;
-      }
-      if (typeof pipVideo.requestPictureInPicture === 'function') {
-        await pipVideo.requestPictureInPicture();
-        if (!mountedRef.current) {
-          if (document.pictureInPictureElement === pipVideo) {
-            void document.exitPictureInPicture().catch(() => {});
-          }
-          cleanupVideoPip();
-          return;
-        }
-        setVideoPipActive(true);
-        const onLeave = () => {
-          cleanupVideoPip();
-        };
-        videoPipLeaveHandlerRef.current = onLeave;
-        pipVideo.addEventListener('leavepictureinpicture', onLeave, { once: true });
-      } else {
-        cleanupVideoPip();
-      }
-    } catch {
-      cleanupVideoPip();
-    }
-  }, [cleanupVideoPip, videoRef, getGeminiSpectrum]);
+  useEffect(() => () => closePip(), [closePip]);
 
   const handlePopOut = useCallback(async () => {
     if (pipOpeningRef.current) return;
-    if (pipWindowRef.current || videoPipActive) {
+    if (pipWindowRef.current) {
       closePip();
       return;
     }
-
+    if (!window.documentPictureInPicture?.requestWindow) return;
     pipOpeningRef.current = true;
     try {
-      if (window.documentPictureInPicture?.requestWindow) {
-        try {
-          const pipWin = await window.documentPictureInPicture.requestWindow({
-            width: 360,
-            height: 200,
-          });
-          if (!mountedRef.current) {
-            try {
-              pipWin.close();
-            } catch {
-              // Ignore.
-            }
-            return;
-          }
-
-          pipWin.document.title = tRef.current.appName;
-          for (const node of document.querySelectorAll('link[rel="stylesheet"], link[rel="preconnect"], style')) {
-            pipWin.document.head.appendChild(node.cloneNode(true));
-          }
-
-          pipWin.document.documentElement.classList.add('pip-doc');
-          pipWin.document.body.className = 'pip-body';
-
-          const root = pipWin.document.createElement('div');
-          root.className = 'pip-root';
-          pipWin.document.body.appendChild(root);
-
-          pipWindowRef.current = pipWin;
-          setPipContainer(root);
-
-          pipWin.addEventListener('pagehide', () => {
-            pipWindowRef.current = null;
-            setPipContainer(null);
-          });
-          return;
-        } catch {
-          // Fall through to Video PiP fallback when Document PiP is unavailable or blocked.
-        }
+      const pipWin = await window.documentPictureInPicture.requestWindow({
+        width: 360,
+        height: 200,
+      });
+      if (!mountedRef.current) {
+        pipWin.close();
+        return;
       }
-
-      if (mountedRef.current) {
-        await startVideoPipFallback();
+      pipWin.document.title = t.appName;
+      for (const node of document.querySelectorAll('link[rel="stylesheet"], link[rel="preconnect"], style')) {
+        pipWin.document.head.appendChild(node.cloneNode(true));
       }
+      pipWin.document.documentElement.classList.add('pip-doc');
+      pipWin.document.body.className = 'pip-body';
+      const root = pipWin.document.createElement('div');
+      root.className = 'pip-root';
+      pipWin.document.body.appendChild(root);
+      pipWindowRef.current = pipWin;
+      setPipContainer(root);
+      pipWin.addEventListener('pagehide', () => {
+        pipWindowRef.current = null;
+        setPipContainer(null);
+      });
+    } catch {
+      // Ignore blocked PiP.
     } finally {
       pipOpeningRef.current = false;
     }
-  }, [closePip, startVideoPipFallback, videoPipActive]);
+  }, [closePip, t.appName]);
 
   const handlePinClick = useCallback(() => {
     const dataUrl = onPinFrame();
     if (!dataUrl) return;
-
     window.clearTimeout(savedTimerRef.current);
     setJustSavedSnapshot(true);
-    savedTimerRef.current = window.setTimeout(() => {
-      setJustSavedSnapshot(false);
-    }, 1800);
+    savedTimerRef.current = window.setTimeout(() => setJustSavedSnapshot(false), 1800);
 
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const artRect = artboardBoxRef.current?.getBoundingClientRect();
@@ -457,7 +290,6 @@ export function LiveStage({
     const startY = artRect.top + artRect.height / 2 - 18;
     const targetX = btnRect.left + btnRect.width / 2 - 32;
     const targetY = btnRect.top + btnRect.height / 2 - 18;
-
     setFlyingPin({
       imageUrl: dataUrl,
       startX,
@@ -466,191 +298,185 @@ export function LiveStage({
       dy: targetY - startY,
       active: false,
     });
-
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         setFlyingPin((prev) => (prev ? { ...prev, active: true } : null));
       });
     });
-
     window.clearTimeout(flyingPinTimerRef.current);
-    flyingPinTimerRef.current = window.setTimeout(() => {
-      setFlyingPin(null);
-    }, 210);
+    flyingPinTimerRef.current = window.setTimeout(() => setFlyingPin(null), 210);
   }, [onPinFrame]);
 
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    setDraft('');
+    onSendText(text);
+  };
+
   const inDocumentPip = Boolean(pipContainer) || qaForceInPip;
-  const hasLiveError = connectionLost || liveKeyError;
-  const cropState: CropMarkState = !hasLiveError && cropFlash ? 'flash' : 'idle';
-
-  const visibleSources = latestSources
-    .map((src) => ({ ...src, safeUri: sanitizeHttpUrl(src.uri) }))
-    .filter((src): src is GroundingSource & { safeUri: string } => Boolean(src.safeUri))
-    .slice(0, 3);
-
-  const getActiveSpectrumForPip = activeSpeaker === 'you' ? getUserSpectrum : getGeminiSpectrum;
-  const activeSampleRateForPip = activeSpeaker === 'you' ? userSampleRate : geminiSampleRate;
-
+  const cropState: CropMarkState = cropFlash ? 'flash' : 'idle';
   const snapshotLabel = justSavedSnapshot
-    ? formatMessage(t.savedToRecapCount, { count: pinCount })
+    ? t.savedToRecap(pinCount)
     : pinCount > 0
-      ? formatMessage(t.saveSnapshotCount, { count: pinCount })
+      ? t.saveSnapshotCount(pinCount)
       : t.saveSnapshot;
 
   return (
     <>
       <main className={stageClassName}>
-        <section className="stage-column stage-live" aria-label={t.liveRegionLabel}>
+        <section className="stage-column stage-live" aria-label={t.liveAria}>
           <div className="live-stage-card">
             <div className="live-stage-main">
               {hasScreen ? (
-                <div className="artboard-assembly">
-                  <div className="ruler-strip ruler-strip--top" aria-hidden={hasLiveError || undefined}>
-                    {!hasLiveError && (
+                <div className={`live-visual-row ${showAvatars ? 'live-visual-row--split-dual' : ''}`}>
+                  <div className="artboard-assembly">
+                    <div className="ruler-strip ruler-strip--top">
                       <RulerCanvas
                         speaker="gemini"
                         anchor="top"
-                        height={28}
+                        height={24}
                         getSpectrum={getGeminiSpectrum}
                         sampleRate={geminiSampleRate}
                         qaLevels={qaGeminiLevels}
                       />
-                    )}
-                  </div>
-
-                  <div className="artboard-frame" ref={artboardBoxRef}>
-                    <CropMarks state={cropState} />
-                    <div className="live-artboard">
-                      {qaMockCanvas ? (
-                        <div className="artboard-media-layer">
-                          <MockArtboardCanvas variant={qaMockCanvas} />
-                        </div>
-                      ) : (
-                        <video
-                          ref={videoRef}
-                          className={`artboard-video ${videoFading ? 'artboard-video--fading' : ''}`}
-                          autoPlay
-                          playsInline
-                          muted
-                        />
-                      )}
-
-                      {inDocumentPip && (
-                        <div className="artboard-overlay artboard-overlay--pip">
-                          <p className="pip-placeholder-text">{t.pipPlaceholder}</p>
-                          <button type="button" className="btn-secondary" onClick={closePip}>
-                            {t.bringBack}
-                          </button>
-                        </div>
-                      )}
                     </div>
-                  </div>
-
-                  <div className="ruler-strip ruler-strip--bottom" aria-hidden={hasLiveError || undefined}>
-                    {!hasLiveError && (
+                    <div className="artboard-frame" ref={artboardBoxRef}>
+                      <CropMarks state={cropState} />
+                      <div className="live-artboard">
+                        {qaMockCanvas ? (
+                          <div className="artboard-media-layer">
+                            <MockArtboardCanvas variant={qaMockCanvas} />
+                          </div>
+                        ) : (
+                          <video
+                            ref={videoRef}
+                            className={`artboard-video ${videoFading ? 'artboard-video--fading' : ''}`}
+                            autoPlay
+                            playsInline
+                            muted
+                          />
+                        )}
+                        {inDocumentPip && (
+                          <div className="artboard-overlay artboard-overlay--pip">
+                            <p className="pip-placeholder-text">{t.pipPlaceholder}</p>
+                            <button type="button" className="btn-secondary" onClick={closePip}>
+                              {t.bringBack}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="ruler-strip ruler-strip--bottom">
                       <RulerCanvas
                         speaker="you"
                         anchor="bottom"
-                        height={28}
+                        height={24}
                         getSpectrum={getUserSpectrum}
                         sampleRate={userSampleRate}
                         qaLevels={qaUserLevels}
                       />
-                    )}
+                    </div>
                   </div>
+                  {showAvatars && (
+                    <div className="live-screen-avatars-stack">
+                      <PartnerAvatar
+                        t={t}
+                        source={partnerSource}
+                        onSourceChange={onPartnerSourceChange}
+                        enabled={partnerAvatarEnabled}
+                        onToggleEnabled={onTogglePartnerAvatar}
+                        lighting={avatarConfig.lighting}
+                        background={avatarConfig.background}
+                        fit={avatarConfig.fit}
+                        expression={partnerExpression}
+                        speaking={partnerSpeaking}
+                        thinking={partnerThinking}
+                        hasReplay={hasPartnerReplay}
+                        getVoiceLevel={getPartnerVoiceLevel}
+                        onReplay={onReplayPartner}
+                        onStopSpeaking={onStopPartnerSpeech}
+                        variant="companion"
+                      />
+                      <AvatarStudio
+                        t={t}
+                        title={t.youAvatarTitle}
+                        config={avatarConfig}
+                        onConfigChange={onAvatarConfigChange}
+                        enabled={userAvatarEnabled}
+                        onToggleEnabled={onToggleUserAvatar}
+                        variant="companion"
+                        getLiveVoiceSpectrum={getUserSpectrum}
+                        liveVoiceActive={activeSpeaker === 'you'}
+                        hideCredit
+                      />
+                    </div>
+                  )}
                 </div>
               ) : (
-                <div className="artboard-assembly artboard-assembly--mic-only">
-                  <div className="artboard-frame" ref={artboardBoxRef}>
-                    <CropMarks state="idle" />
-                    <div className="mic-only-mat" aria-label={hasLiveError ? t.sessionDisconnected : t.voiceActivityMeter}>
-                      {hasLiveError ? (
-                        <p className="mic-only-disconnected">{t.audioPausedDisconnected}</p>
-                      ) : (
-                        <>
-                          <div className="mic-only-half mic-only-half--top">
-                            <RulerCanvas
-                              speaker="gemini"
-                              anchor="bottom"
-                              height={56}
-                              getSpectrum={getGeminiSpectrum}
-                              sampleRate={geminiSampleRate}
-                              qaLevels={qaGeminiLevels}
-                            />
-                          </div>
-                          <div className="mic-only-centerline" />
-                          <div className="mic-only-half mic-only-half--bottom">
-                            <RulerCanvas
-                              speaker="you"
-                              anchor="top"
-                              height={56}
-                              getSpectrum={getUserSpectrum}
-                              sampleRate={userSampleRate}
-                              qaLevels={qaUserLevels}
-                            />
-                          </div>
-                        </>
-                      )}
-
-                      {inDocumentPip && (
-                        <div className="artboard-overlay artboard-overlay--pip">
-                          <p className="pip-placeholder-text">{t.pipPlaceholder}</p>
-                          <button type="button" className="btn-secondary" onClick={closePip}>
-                            {t.bringBack}
-                          </button>
-                        </div>
-                      )}
+                <div className="live-dual-arena">
+                  {showAvatars && (
+                    <div className="live-dual-avatars">
+                      <AvatarStudio
+                        t={t}
+                        title={t.youAvatarTitle}
+                        config={avatarConfig}
+                        onConfigChange={onAvatarConfigChange}
+                        enabled={userAvatarEnabled}
+                        onToggleEnabled={onToggleUserAvatar}
+                        variant="hero"
+                        getLiveVoiceSpectrum={getUserSpectrum}
+                        liveVoiceActive={activeSpeaker === 'you'}
+                        allowHotkeys={false}
+                        hideCredit
+                      />
+                      <PartnerAvatar
+                        t={t}
+                        source={partnerSource}
+                        onSourceChange={onPartnerSourceChange}
+                        enabled={partnerAvatarEnabled}
+                        onToggleEnabled={onTogglePartnerAvatar}
+                        lighting={avatarConfig.lighting}
+                        background={avatarConfig.background}
+                        fit={avatarConfig.fit}
+                        expression={partnerExpression}
+                        onExpressionChange={onPartnerExpressionChange}
+                        speaking={partnerSpeaking}
+                        thinking={partnerThinking}
+                        speechText={partnerCaption}
+                        hasReplay={hasPartnerReplay}
+                        getVoiceLevel={getPartnerVoiceLevel}
+                        onReplay={onReplayPartner}
+                        onStopSpeaking={onStopPartnerSpeech}
+                        variant="hero"
+                      />
                     </div>
+                  )}
+                  <div className="live-mic-rulers live-dual-rulers">
+                    <RulerCanvas
+                      speaker="gemini"
+                      anchor="bottom"
+                      height={20}
+                      getSpectrum={getGeminiSpectrum}
+                      sampleRate={geminiSampleRate}
+                      qaLevels={qaGeminiLevels}
+                    />
+                    <RulerCanvas
+                      speaker="you"
+                      anchor="top"
+                      height={20}
+                      getSpectrum={getUserSpectrum}
+                      sampleRate={userSampleRate}
+                      qaLevels={qaUserLevels}
+                    />
                   </div>
                 </div>
               )}
 
-              {/* Always reserve the Sources row so the artboard never jumps when sources appear or clear */}
-              <div
-                className={`sources-line ${visibleSources.length === 0 ? 'sources-line--empty' : ''}`}
-                aria-label={visibleSources.length > 0 ? t.groundedSourcesLabel : undefined}
-                aria-hidden={visibleSources.length === 0 || undefined}
-              >
-                {visibleSources.length > 0 && (
-                  <>
-                    <span className="sources-line-label">{t.sourcesLabel}</span>
-                    {visibleSources.map((src) => (
-                      <React.Fragment key={src.safeUri}>
-                        <span className="sources-line-dot" aria-hidden="true">
-                          ·
-                        </span>
-                        <a
-                          href={src.safeUri}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="sources-line-link"
-                          title={src.query || src.title}
-                        >
-                          {src.domain}
-                        </a>
-                      </React.Fragment>
-                    ))}
-                  </>
-                )}
-              </div>
-
-              {(connectionLost || liveKeyError) && (
-                <div className="inline-banner inline-banner--live" role="alert">
-                  <span>{connectionMessage || t.connectionLostDefault}</span>
-                  <div className="inline-banner-actions">
-                    {liveKeyError && isAiStudioHost && (
-                      <button
-                        type="button"
-                        className="btn-secondary btn-compact"
-                        onClick={onChangeApiKey}
-                      >
-                        {t.changeApiKey}
-                      </button>
-                    )}
-                    <button type="button" className="btn-secondary btn-compact" onClick={onReconnect}>
-                      {t.reconnect}
-                    </button>
-                  </div>
+              {statusMessage && (
+                <div className="inline-banner inline-banner--live" role="status">
+                  <span>{statusMessage}</span>
                 </div>
               )}
 
@@ -659,13 +485,47 @@ export function LiveStage({
                 announcements={captionAnnouncements}
                 className="live-captions"
                 language={language}
+                youLabel={t.you}
+                geminiLabel={t.gemini}
+                emptyText={t.captionsPlaceholder}
               />
+
+              {/* Free AI text & speech-to-text chat composer */}
+              <form className="chat-composer" onSubmit={handleSubmit}>
+                <button
+                  type="button"
+                  className={`chat-mic-btn ${speechListening ? 'chat-mic-btn--listening' : ''}`}
+                  aria-pressed={speechListening}
+                  aria-label={speechListening ? t.micStopHint : t.micStartHint}
+                  title={speechListening ? t.micStopHint : t.micStartHint}
+                  onClick={onToggleMute}
+                  disabled={!speechSupported}
+                >
+                  {speechListening ? <MicIcon size={17} /> : <MicOffIcon size={17} />}
+                </button>
+                <input
+                  type="text"
+                  className="chat-composer-input"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  placeholder={speechInterim ? `${t.listening} ${speechInterim}` : t.messagePlaceholder}
+                  aria-label={t.messagePlaceholder}
+                  disabled={partnerThinking}
+                />
+                <button
+                  type="submit"
+                  className="btn-primary chat-send-btn"
+                  disabled={partnerThinking || !draft.trim()}
+                >
+                  <SendIcon size={15} />
+                  <span>{partnerThinking ? t.thinking : t.send}</span>
+                </button>
+              </form>
             </div>
 
-            <footer className="dock-band" aria-label={t.sessionControlsLabel}>
+            <footer className="dock-band" aria-label={t.liveAria}>
               <div className="dock-inner">
                 <div ref={dockScrollRef} className="dock-scroll-group">
-                  {/* Group 1: Audio */}
                   <button
                     type="button"
                     className={`dock-btn ${muted ? 'dock-btn--pressed' : ''}`}
@@ -675,27 +535,46 @@ export function LiveStage({
                     <span className="dock-btn-icon">{muted ? <MicOffIcon /> : <MicIcon />}</span>
                     <span>{muted ? t.unmute : t.mute}</span>
                   </button>
-
+                  <span className="dock-group-divider" aria-hidden="true" />
+                  <button
+                    type="button"
+                    className={`dock-btn ${!voiceReplyEnabled ? 'dock-btn--pressed' : ''}`}
+                    aria-pressed={voiceReplyEnabled}
+                    onClick={onToggleVoiceReply}
+                  >
+                    <span className="dock-btn-icon">
+                      {voiceReplyEnabled ? <VolumeIcon /> : <VolumeOffIcon />}
+                    </span>
+                    <span>{t.voiceReply}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`dock-btn ${showAvatars ? 'dock-btn--pressed' : ''}`}
+                    aria-pressed={showAvatars}
+                    onClick={() => setShowAvatars((v) => !v)}
+                  >
+                    <span className="dock-btn-icon">
+                      <UserIcon />
+                    </span>
+                    <span>{showAvatars ? t.hideAvatar : t.showAvatar}</span>
+                  </button>
                   <span
                     className={`dock-group-divider ${hasScreen ? '' : 'dock-group-divider--desktop'}`}
                     aria-hidden="true"
                   />
-
-                  {/* Group 2: Screen & snapshots */}
                   <button type="button" className="dock-btn dock-btn--desktop" onClick={onSwitchWindow}>
                     <span className="dock-btn-icon">
                       <SwitchWindowIcon />
                     </span>
                     <span>{hasScreen ? t.switchWindow : t.shareScreen}</span>
                   </button>
-
                   {hasScreen && (
                     <button
                       ref={pinButtonRef}
                       type="button"
                       className={`dock-btn ${justSavedSnapshot ? 'dock-btn--pressed' : ''}`}
                       title={t.saveSnapshotTitle}
-                      aria-label={t.saveSnapshotAria}
+                      aria-label={t.saveSnapshotTitle}
                       onClick={handlePinClick}
                     >
                       <span className="dock-btn-icon">
@@ -704,11 +583,10 @@ export function LiveStage({
                       <span>{snapshotLabel}</span>
                     </button>
                   )}
-
                   <button
                     type="button"
-                    className={`dock-btn dock-btn--desktop ${inDocumentPip || videoPipActive ? 'dock-btn--pressed' : ''}`}
-                    aria-pressed={inDocumentPip || videoPipActive}
+                    className={`dock-btn dock-btn--desktop ${inDocumentPip ? 'dock-btn--pressed' : ''}`}
+                    aria-pressed={inDocumentPip}
                     onClick={handlePopOut}
                   >
                     <span className="dock-btn-icon">
@@ -717,11 +595,10 @@ export function LiveStage({
                     <span>{t.popOut}</span>
                   </button>
                 </div>
-
                 <div className={`dock-end-group ${dockOverflows ? 'dock-end-group--fade' : ''}`}>
                   <span className="dock-divider" aria-hidden="true" />
                   <button type="button" className="btn-primary dock-end-btn" onClick={onEnd}>
-                    {t.endSession}
+                    {t.end}
                   </button>
                 </div>
               </div>
@@ -746,32 +623,27 @@ export function LiveStage({
         />
       )}
 
-      {/* Hidden Video PiP fallback pipeline (activated only when Document PiP is unavailable) */}
-      <canvas ref={videoPipCanvasRef} className="sr-only-media" aria-hidden="true" />
-      <video ref={videoPipElRef} className="sr-only-media" muted playsInline aria-hidden="true" />
-
       {pipContainer &&
         createPortal(
           <PipHud
+            t={t}
+            language={language}
             activeSpeaker={activeSpeaker}
             elapsedSec={elapsedSec}
             rows={captionRows}
             announcements={captionAnnouncements}
             muted={muted}
             hasScreen={hasScreen}
-            hasLiveError={hasLiveError}
-            language={language}
             onToggleMute={onToggleMute}
             onPinFrame={handlePinClick}
-            onReconnect={onReconnect}
             onEnd={() => {
               closePip();
               onEnd();
             }}
-            getActiveSpectrum={getActiveSpectrumForPip}
-            activeSampleRate={activeSampleRateForPip}
+            getActiveSpectrum={activeSpeaker === 'you' ? getUserSpectrum : getGeminiSpectrum}
+            activeSampleRate={activeSpeaker === 'you' ? userSampleRate : geminiSampleRate}
           />,
-          pipContainer
+          pipContainer,
         )}
     </>
   );

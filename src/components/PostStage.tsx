@@ -4,12 +4,14 @@
 */
 // Post-session stage ("Session recap"): mirrors the landing page's studio header
 // and single rounded deep-forest stage card over the fine cutting-mat grid.
+// Zero API key prompts — uses free AI recap badge and keeps 24-language support.
 
 import React, { useEffect, useRef, useState } from 'react';
+import type { TranslationCatalog } from '../lib/avatarI18n.ts';
+import { FREE_AI_LABEL } from '../lib/freeAi.ts';
 import { sanitizeHttpUrl, type GroundingSource } from '../lib/grounding.js';
 import { formatMessage, getTranslations } from '../lib/i18n.js';
 import type { LanguageCode } from '../lib/languages.js';
-import { RECAP_MODEL_LABEL } from '../lib/recap.js';
 import {
   buildRecapMarkdown,
   formatClock,
@@ -21,37 +23,35 @@ import { CheckIcon, CloseIcon, CopyIcon, CoWorkingIcon, DownloadIcon } from './I
 import { LanguageToggle } from './LanguageToggle.tsx';
 
 export interface PostStageProps {
+  t: TranslationCatalog;
   focusLabel: string;
   durationSec: number;
   pins: PinnedFrame[];
   sources: GroundingSource[];
   takeaways: string[];
   recapLoading: boolean;
-  recapKeyError: string | null;
-  isAiStudioHost: boolean;
+  recapError: string | null;
   language: LanguageCode;
   onLanguageChange: (language: LanguageCode) => void;
-  onChangeApiKey: () => void;
   onRetryRecap: () => void;
   onNewSession: () => void;
 }
 
 export function PostStage({
+  t,
   focusLabel,
   durationSec,
   pins,
   sources,
   takeaways,
   recapLoading,
-  recapKeyError,
-  isAiStudioHost,
+  recapError,
   language,
   onLanguageChange,
-  onChangeApiKey,
   onRetryRecap,
   onNewSession,
 }: PostStageProps) {
-  const t = getTranslations(language);
+  const base = getTranslations(language);
   const [copied, setCopied] = useState(false);
   const [activePin, setActivePin] = useState<PinnedFrame | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -135,7 +135,7 @@ export function PostStage({
   };
 
   return (
-    <section className="stage-column stage-post" aria-label={t.recapRegionLabel}>
+    <section className="stage-column stage-post" aria-label={t.postAria}>
       <header className="setup-header">
         <div className="setup-brand-block">
           <div className="setup-title-row">
@@ -169,7 +169,7 @@ export function PostStage({
             <span>{t.sessionRecap}</span>
           </span>
           <span className="model-badge">
-            {t.postProcessedBy} {RECAP_MODEL_LABEL}
+            {t.recapBadge} {FREE_AI_LABEL}
           </span>
         </div>
 
@@ -185,7 +185,7 @@ export function PostStage({
                     type="button"
                     className="pin-thumb-button"
                     onClick={() => setActivePin(pin)}
-                    aria-label={formatMessage(t.openSnapshotAria, {
+                    aria-label={formatMessage(base.openSnapshotAria, {
                       index: idx + 1,
                       time: formatClock(pin.timestampSec),
                     })}
@@ -193,7 +193,7 @@ export function PostStage({
                     <CropMarks hoverOnly />
                     <img
                       src={pin.imageUrl}
-                      alt={`${t.snapshotHeading} · ${formatClock(pin.timestampSec)}`}
+                      alt={`${base.snapshotHeading} · ${formatClock(pin.timestampSec)}`}
                       className="pin-thumb-img"
                     />
                   </button>
@@ -207,7 +207,7 @@ export function PostStage({
                               : 'pin-speaker pin-speaker--you'
                           }
                         >
-                          {cap.speaker === 'gemini' ? t.speakerGemini : t.speakerYou}
+                          {cap.speaker === 'gemini' ? t.gemini : t.you}
                         </span>
                         <span className="pin-caption-text">{cap.text}</span>
                       </p>
@@ -223,7 +223,7 @@ export function PostStage({
         <div className="post-divider" />
 
         <div className="post-section">
-          <h2 className="post-section-heading">{t.sourcesLabel}</h2>
+          <h2 className="post-section-heading">{t.sources}</h2>
           {safeSources.length === 0 ? (
             <p className="post-empty">{t.noSearches}</p>
           ) : (
@@ -252,7 +252,7 @@ export function PostStage({
           {recapLoading ? (
             <div className="recap-loading" aria-live="polite">
               <p className="recap-loading-label">
-                {formatMessage(t.generatingTakeaways, { model: RECAP_MODEL_LABEL })}
+                {t.generatingTakeaways} {FREE_AI_LABEL}…
               </p>
               <div className="recap-loading-lines" aria-hidden="true">
                 <div className="recap-line-track">
@@ -266,21 +266,12 @@ export function PostStage({
                 </div>
               </div>
             </div>
-          ) : recapKeyError ? (
+          ) : recapError ? (
             <div className="inline-banner inline-banner--recap" role="alert">
-              <span>{recapKeyError}</span>
+              <span>{recapError}</span>
               <div className="inline-banner-actions">
-                {isAiStudioHost && (
-                  <button
-                    type="button"
-                    className="btn-secondary btn-compact"
-                    onClick={onChangeApiKey}
-                  >
-                    {t.changeApiKey}
-                  </button>
-                )}
                 <button type="button" className="btn-secondary btn-compact" onClick={onRetryRecap}>
-                  {t.retry}
+                  {base.retry}
                 </button>
               </div>
             </div>
@@ -327,7 +318,7 @@ export function PostStage({
           <div className="pin-dialog-inner">
             <img
               src={activePin.imageUrl}
-              alt={`${t.snapshotHeading} · ${formatClock(activePin.timestampSec)}`}
+              alt={`${base.snapshotHeading} · ${formatClock(activePin.timestampSec)}`}
               className="pin-dialog-img"
             />
             <div className="pin-dialog-footer">
@@ -341,7 +332,7 @@ export function PostStage({
                           : 'pin-speaker pin-speaker--you'
                       }
                     >
-                      {cap.speaker === 'gemini' ? t.speakerGemini : t.speakerYou}
+                      {cap.speaker === 'gemini' ? t.gemini : t.you}
                     </span>
                     <span className="pin-caption-text">{cap.text}</span>
                   </p>

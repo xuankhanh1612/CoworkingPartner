@@ -14,9 +14,13 @@
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
+    "@pixiv/three-vrm": "^3.6.1",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^6.1.1",
+    "mesh-avatar": "^0.11.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
+    "three": "^0.187.0",
     "vite": "^8.3.0"
   },
   "devDependencies": {

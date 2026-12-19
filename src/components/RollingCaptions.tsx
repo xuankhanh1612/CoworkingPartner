@@ -17,6 +17,9 @@ interface RollingCaptionsProps {
   density?: 'normal' | 'compact';
   className?: string;
   language?: LanguageCode;
+  youLabel?: string;
+  geminiLabel?: string;
+  emptyText?: string;
 }
 
 interface SingleCaptionRowProps {
@@ -87,8 +90,15 @@ export function RollingCaptions({
   density = 'normal',
   className = '',
   language,
+  youLabel,
+  geminiLabel,
+  emptyText,
 }: RollingCaptionsProps) {
   const t = getTranslations(language);
+  const resolvedYou = youLabel ?? t.speakerYou;
+  const resolvedGemini = geminiLabel ?? t.speakerGemini;
+  const resolvedEmpty = emptyText ?? t.captionsEmpty;
+
   const visibleRows = rows.slice(-3);
   const topRow = visibleRows[0] ?? null;
   const lastRow = visibleRows.length > 0 ? visibleRows[visibleRows.length - 1] : null;
@@ -102,12 +112,10 @@ export function RollingCaptions({
   const [exitingRow, setExitingRow] = useState<CaptionRow | null>(null);
   const [rolling, setRolling] = useState(false);
 
-  // Keep prevTopRef fresh when words append to the current top row without shifting rows.
   if (topRow && prevTopRef.current && prevTopRef.current.id === topRow.id) {
     prevTopRef.current = topRow;
   }
 
-  // Clear pending roll animation timer on unmount only.
   useEffect(() => {
     return () => {
       if (rollTimerRef.current !== null) {
@@ -117,7 +125,6 @@ export function RollingCaptions({
     };
   }, []);
 
-  // Trigger roll-up animation strictly when row IDs shift (never cancelled by unrelated re-renders).
   useEffect(() => {
     const prevTop = prevTopRef.current;
     const prevLastId = prevLastIdRef.current;
@@ -155,7 +162,7 @@ export function RollingCaptions({
     >
       <div className={`captions-viewport ${rolling ? 'captions-viewport--rolling' : ''}`}>
         {visibleRows.length === 0 ? (
-          <div className="caption-empty">{t.captionsEmpty}</div>
+          <div className="caption-empty">{resolvedEmpty}</div>
         ) : (
           <>
             {exitingRow && (
@@ -164,8 +171,8 @@ export function RollingCaptions({
                 row={exitingRow}
                 isOldestOfThree
                 isExiting
-                speakerGeminiLabel={t.speakerGemini}
-                speakerYouLabel={t.speakerYou}
+                speakerGeminiLabel={resolvedGemini}
+                speakerYouLabel={resolvedYou}
               />
             )}
             {visibleRows.map((row, idx) => (
@@ -173,8 +180,8 @@ export function RollingCaptions({
                 key={row.id}
                 row={row}
                 isOldestOfThree={visibleRows.length === 3 && idx === 0}
-                speakerGeminiLabel={t.speakerGemini}
-                speakerYouLabel={t.speakerYou}
+                speakerGeminiLabel={resolvedGemini}
+                speakerYouLabel={resolvedYou}
               />
             ))}
           </>

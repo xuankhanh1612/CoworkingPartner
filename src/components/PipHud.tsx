@@ -5,6 +5,7 @@
 // Compact 360x200 floating Mini PiP HUD (used inside Document PiP portal and ?qa=pip-hud).
 
 import React from 'react';
+import type { TranslationCatalog } from '../lib/avatarI18n.ts';
 import type { CaptionAnnouncement, CaptionRow } from '../lib/captions.js';
 import { getTranslations } from '../lib/i18n.js';
 import type { LanguageCode } from '../lib/languages.js';
@@ -14,6 +15,7 @@ import { RollingCaptions } from './RollingCaptions.tsx';
 import { MiniRulerCanvas } from './RulerCanvas.tsx';
 
 export interface PipHudProps {
+  t?: TranslationCatalog;
   activeSpeaker: 'gemini' | 'you' | 'quiet';
   elapsedSec: number;
   rows: CaptionRow[];
@@ -32,6 +34,7 @@ export interface PipHudProps {
 }
 
 export function PipHud({
+  t: catalog,
   activeSpeaker,
   elapsedSec,
   rows,
@@ -48,14 +51,24 @@ export function PipHud({
   activeSampleRate = 24000,
   qaMiniLevels = null,
 }: PipHudProps) {
-  const t = getTranslations(language);
+  const base = getTranslations(language);
+  const geminiLabel = catalog?.gemini ?? base.speakerGemini;
+  const youLabel = catalog?.you ?? base.speakerYou;
+  const readyLabel = catalog?.ready ?? base.speakerReady;
+  const disconnectedLabel = catalog?.disconnected ?? base.speakerDisconnected;
+  const muteLabel = muted ? (catalog?.unmute ?? base.unmute) : (catalog?.mute ?? base.mute);
+  const saveTitle = catalog?.saveSnapshotTitle ?? base.saveSnapshotTitle;
+  const saveAria = catalog?.saveSnapshot ?? base.saveSnapshotAria;
+  const endLabel = catalog?.end ?? base.endSession;
+  const reconnectLabel = catalog?.reconnect ?? base.reconnect;
+
   const speakerText = hasLiveError
-    ? t.speakerDisconnected
+    ? disconnectedLabel
     : activeSpeaker === 'gemini'
-      ? t.speakerGemini
+      ? geminiLabel
       : activeSpeaker === 'you'
-        ? t.speakerYou
-        : t.speakerReady;
+        ? youLabel
+        : readyLabel;
   const speakerClass = hasLiveError
     ? 'pip-speaker--error'
     : activeSpeaker === 'gemini'
@@ -89,6 +102,9 @@ export function PipHud({
           announcements={announcements}
           density="compact"
           language={language}
+          youLabel={youLabel}
+          geminiLabel={geminiLabel}
+          emptyText={catalog?.captionsPlaceholder ?? base.captionsEmpty}
         />
       </div>
 
@@ -100,8 +116,8 @@ export function PipHud({
             type="button"
             className={`pip-icon-btn ${muted ? 'pip-icon-btn--pressed' : ''}`}
             aria-pressed={muted}
-            aria-label={muted ? t.unmute : t.mute}
-            title={muted ? t.unmute : t.mute}
+            aria-label={muteLabel}
+            title={muteLabel}
             onClick={onToggleMute}
           >
             {muted ? <MicOffIcon size={16} /> : <MicIcon size={16} />}
@@ -111,8 +127,8 @@ export function PipHud({
             <button
               type="button"
               className="pip-icon-btn"
-              aria-label={t.saveSnapshotAria}
-              title={t.saveSnapshotTitle}
+              aria-label={saveAria}
+              title={saveTitle}
               onClick={onPinFrame}
             >
               <PinIcon size={16} />
@@ -123,11 +139,11 @@ export function PipHud({
         <div className="pip-right-actions">
           {hasLiveError && onReconnect && (
             <button type="button" className="btn-secondary pip-reconnect-btn" onClick={onReconnect}>
-              {t.reconnect}
+              {reconnectLabel}
             </button>
           )}
           <button type="button" className="btn-primary pip-end-btn" onClick={onEnd}>
-            {t.endSession}
+            {endLabel}
           </button>
         </div>
       </footer>

@@ -182,17 +182,17 @@ function extractUpstreamStatus(err) {
 const BASE_HEADERS = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
-  'Permissions-Policy': 'microphone=(self), camera=(), display-capture=(self), geolocation=()',
+  'Permissions-Policy': 'microphone=(self), camera=(self), display-capture=(self), geolocation=()',
 };
 
 // Note: no frame-ancestors or X-Frame-Options: DENY here on purpose.
 // AI Studio embeds the app inside its preview iframe and applies framing rules at its proxy.
 const PROD_CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
-  "connect-src 'self'",
+  "connect-src 'self' blob: data: https://text.pollinations.ai",
   "img-src 'self' data: blob:",
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
@@ -212,6 +212,11 @@ const MIME = {
   '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
+  '.wasm': 'application/wasm',
+  '.task': 'application/octet-stream',
+  '.mavatar': 'application/octet-stream',
+  '.inx': 'application/octet-stream',
+  '.vrm': 'model/gltf-binary',
 };
 
 function sendJson(res, status, body, extraHeaders = {}) {
@@ -328,7 +333,7 @@ async function handleRecap(req, res) {
 
     const apiKey = serverKey();
     if (!apiKey) {
-      return sendJson(res, 500, { error: 'Service is not configured.' });
+      return sendJson(res, 200, { takeaways: [], mode: 'free' });
     }
 
     try {
