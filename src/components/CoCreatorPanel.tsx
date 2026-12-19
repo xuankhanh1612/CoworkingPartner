@@ -27,11 +27,32 @@ import {
 } from '../lib/coCreator.ts';
 import { getCoCreatorStrings } from '../lib/coCreatorI18n.ts';
 import type { LanguageCode } from '../lib/languages.js';
+import type { CoCreatorProjectState } from '../lib/projectsDb.ts';
+import type { ProjectsController } from '../hooks/useProjects.ts';
 import { GamePortalPanel } from './GamePortalPanel.tsx';
 
-interface CoCreatorPanelProps {
+export interface CoCreatorRestore {
+  key: string;
+  state: CoCreatorProjectState;
+}
+
+export interface CoCreatorPanelProps {
   language: LanguageCode;
   onSendToPartner?: (message: string) => void;
+  /** Controller for the IndexedDB project library (list / open / rename / delete). */
+  projects?: ProjectsController | null;
+  /** Id of the project currently bound to this panel, if any. */
+  projectId?: string | null;
+  /** Human name of the bound project, shown as the saved-state tag. */
+  projectName?: string | null;
+  /** Restored Co-Creator state to hydrate when a stored project is opened. */
+  restore?: CoCreatorRestore | null;
+  /** Working state of the bound project, read ONCE when this panel mounts. */
+  initialState?: CoCreatorProjectState | null;
+  /** Latest working state, emitted so the bound project row can persist it. */
+  onProjectState?: (state: CoCreatorProjectState) => void;
+  /** Open a stored project (App loads its recap and Co-Creator state). */
+  onOpenProject?: (id: string) => void;
 }
 
 type ToolTab = 'clarify' | 'graph' | 'attributes';
@@ -45,40 +66,122 @@ const NODE_POSITIONS = [
   { x: 300, y: 238 },
 ];
 
-export function CoCreatorPanel({ language, onSendToPartner }: CoCreatorPanelProps) {
+export function CoCreatorPanel({
+  language,
+  onSendToPartner,
+  projects = null,
+  projectId = null,
+  projectName = null,
+  restore = null,
+  initialState = null,
+  onProjectState,
+  onOpenProject,
+}: CoCreatorPanelProps) {
   const strings = useMemo(() => getCoCreatorStrings(language), [language]);
+  const projectStrings = strings.projects;
+  const durableStorage = Boolean(projects?.available);
 
-  const [mode, setMode] = useState<CoCreatorMode>('image');
-  const [proactiveness, setProactiveness] = useState<Proactiveness>('medium');
-  const [prompt, setPrompt] = useState<string>(() => getDefaultPrompt('image', language));
-  const [promptTouched, setPromptTouched] = useState(false);
+  // A panel mounted onto an existing project boots straight from its state so
+  // the language/mode sync below never resets the project's brief.
+  const bootRef = useRef<CoCreatorProjectState | null>(initialState ?? restore?.state ?? null);
+  const boot = bootRef.current;
+
+  const [mode, setMode] = useState<CoCreatorMode>(boot?.mode ?? 'image');
+  const [proactiveness, setProactiveness] = useState<Proactiveness>(boot?.proactiveness ?? 'medium');
+  const [prompt, setPrompt] = useState<string>(() => boot?.prompt ?? getDefaultPrompt(boot?.mode ?? 'image', language));
+  const [promptTouched, setPromptTouched] = useState(boot?.promptTouched ?? false);
 
   const [toolTab, setToolTab] = useState<ToolTab>('clarify');
   const [belief, setBelief] = useState<BeliefState>(() =>
-    buildLocalBeliefState(getDefaultPrompt('image', language), 'image', language),
+    boot?.belief ?? buildLocalBeliefState(boot?.prompt ?? getDefaultPrompt(boot?.mode ?? 'image', language), boot?.mode ?? 'image', language),
   );
   const [clarifications, setClarifications] = useState<ClarificationItem[]>(() =>
-    buildLocalClarifications('image', 'medium', language),
+    boot?.clarifications?.length ? boot.clarifications : buildLocalClarifications(boot?.mode ?? 'image', boot?.proactiveness ?? 'medium', language),
   );
-  const [activeQIndex, setActiveQIndex] = useState(0);
+  const [activeQIndex, setActiveQIndex] = useState(boot?.activeQuestionIndex ?? 0);
   const [customAnswer, setCustomAnswer] = useState('');
   const [selectedNodeId, setSelectedNodeId] = useState<string>(() => belief.entities[0]?.id ?? '');
   const [newAttrName, setNewAttrName] = useState('');
   const [newAttrValue, setNewAttrValue] = useState('');
 
-  const [advice, setAdvice] = useState<AdviceCard | null>(null);
+  const [advice, setAdvice] = useState<AdviceCard | null>(boot?.advice ?? null);
   const [copiedAdvice, setCopiedAdvice] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [refining, setRefining] = useState(false);
   const [advising, setAdvising] = useState(false);
 
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [refinedDraft, setRefinedDraft] = useState<string | null>(null);
+  const [refinedDraft, setRefinedDraft] = useState<string | null>(boot?.refinedPrompt ?? null);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [history, setHistory] = useState<CoCreatorHistoryEntry[]>(() => loadCoCreatorHistory());
+  const [history, setHistory] = useState<CoCreatorHistoryEntry[]>(() =>
+    boot ? boot.history : durableStorage ? [] : loadCoCreatorHistory(),
+  );
+  const [projectsOpen, setProjectsOpen] = useState(false);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const reviewDialogRef = useRef<HTMLDialogElement | null>(null);
   const historyDialogRef = useRef<HTMLDialogElement | null>(null);
+  const projectsDialogRef = useRef<HTMLDialogElement | null>(null);
+  const restoredKeyRef = useRef<string | null>(restore?.key ?? null);
+
+  const persistHistory = (next: CoCreatorHistoryEntry[]) => {
+    if (!durableStorage) saveCoCreatorHistory(next);
+  };
+
+  const applyState = (state: CoCreatorProjectState) => {
+    setMode(state.mode);
+    setProactiveness(state.proactiveness);
+    setPromptTouched(state.promptTouched);
+    setPrompt(state.prompt);
+    setRefinedDraft(state.refinedPrompt);
+    if (state.belief) {
+      setBelief(state.belief);
+      setSelectedNodeId(state.belief.entities[0]?.id ?? '');
+    }
+    setClarifications(state.clarifications);
+    setActiveQIndex(state.activeQuestionIndex);
+    setAdvice(state.advice);
+    setHistory(state.history);
+  };
+
+  // Hydrate from a stored project when App opens one.
+  useEffect(() => {
+    if (!restore || restoredKeyRef.current === restore.key) return;
+    restoredKeyRef.current = restore.key;
+    applyState(restore.state);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restore]);
+
+  // Emit the working state so the bound project row keeps it. The callback is
+  // read through a ref so a parent re-render never re-triggers a save.
+  const onProjectStateRef = useRef(onProjectState);
+  onProjectStateRef.current = onProjectState;
+  useEffect(() => {
+    onProjectStateRef.current?.({
+      mode,
+      proactiveness,
+      prompt,
+      promptTouched,
+      refinedPrompt: refinedDraft,
+      belief,
+      clarifications,
+      activeQuestionIndex: activeQIndex,
+      advice,
+      history,
+    });
+  }, [
+    mode,
+    proactiveness,
+    prompt,
+    promptTouched,
+    refinedDraft,
+    belief,
+    clarifications,
+    activeQIndex,
+    advice,
+    history,
+  ]);
 
   // Sync starter prompt & local graph when switching language if user hasn't typed custom text.
   useEffect(() => {
@@ -107,6 +210,13 @@ export function CoCreatorPanel({ language, onSendToPartner }: CoCreatorPanelProp
     if (!historyOpen && dialog.open) dialog.close();
   }, [historyOpen]);
 
+  useEffect(() => {
+    const dialog = projectsDialogRef.current;
+    if (!dialog) return;
+    if (projectsOpen && !dialog.open) dialog.showModal();
+    if (!projectsOpen && dialog.open) dialog.close();
+  }, [projectsOpen]);
+
   const recordHistory = (entry: Omit<CoCreatorHistoryEntry, 'id' | 'createdAt'>) => {
     const full: CoCreatorHistoryEntry = {
       ...entry,
@@ -115,7 +225,7 @@ export function CoCreatorPanel({ language, onSendToPartner }: CoCreatorPanelProp
     };
     setHistory((prev) => {
       const next = [full, ...prev].slice(0, 20);
-      saveCoCreatorHistory(next);
+      persistHistory(next);
       return next;
     });
   };
@@ -307,17 +417,22 @@ export function CoCreatorPanel({ language, onSendToPartner }: CoCreatorPanelProp
       <div className="cocreator-card">
         <div className="cocreator-header">
           <div className="cocreator-title-group">
-            <div className="cocreator-eyebrow-row">
-              <span className="cc-badge">{strings.badge}</span>
-              <span className="cc-badge cc-badge--ok">
-                <span className="cc-dot" aria-hidden="true" />
-                {strings.freeBadge}
-              </span>
-            </div>
             <h2 className="cocreator-title">{strings.title}</h2>
             <p className="cocreator-subtitle">{strings.subtitle}</p>
           </div>
           <div className="cocreator-header-actions">
+            {projects && (
+              <button
+                type="button"
+                className="cc-btn"
+                onClick={() => {
+                  void projects.refresh();
+                  setProjectsOpen(true);
+                }}
+              >
+                {projectStrings.heading} ({projects.projects.length})
+              </button>
+            )}
             <button
               type="button"
               className="cc-btn"
@@ -434,7 +549,7 @@ export function CoCreatorPanel({ language, onSendToPartner }: CoCreatorPanelProp
                 {clarifications.length === 0 ? (
                   <p className="cc-empty-hint">{strings.clarifyEmpty}</p>
                 ) : activeQuestion ? (
-                  <div className="cc-q-card">
+                  <div className="cc-question-block">
                     <div className="cc-q-meta">
                       <span className="cc-mono">
                         {strings.questionProgress(activeQIndex + 1, clarifications.length)}
@@ -778,7 +893,7 @@ export function CoCreatorPanel({ language, onSendToPartner }: CoCreatorPanelProp
                   className="cc-btn cc-btn--xs"
                   onClick={() => {
                     setHistory([]);
-                    saveCoCreatorHistory([]);
+                    persistHistory([]);
                   }}
                 >
                   {strings.clearAllBtn}
@@ -827,7 +942,7 @@ export function CoCreatorPanel({ language, onSendToPartner }: CoCreatorPanelProp
                     onClick={() => {
                       setHistory((prev) => {
                         const next = prev.filter((x) => x.id !== item.id);
-                        saveCoCreatorHistory(next);
+                        persistHistory(next);
                         return next;
                       });
                     }}
@@ -835,6 +950,125 @@ export function CoCreatorPanel({ language, onSendToPartner }: CoCreatorPanelProp
                     {strings.deleteBtn}
                   </button>
                 </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </dialog>
+
+      {/* Saved Projects dialog */}
+      <dialog
+        ref={projectsDialogRef}
+        className="cc-dialog cc-projects-dialog"
+        onCancel={() => setProjectsOpen(false)}
+      >
+        <div className="cc-dialog-header">
+          <div>
+            <h3>{projectStrings.heading}</h3>
+            {projectId && projectName && (
+              <p className="cc-projects-current">
+                <span className="cc-badge cc-badge--ok">{projectStrings.activeTag}</span>
+                <span>{projectName}</span>
+              </p>
+            )}
+          </div>
+          <div className="cc-dialog-header-actions">
+            <button
+              type="button"
+              className="cc-btn cc-btn--xs"
+              onClick={() => setProjectsOpen(false)}
+            >
+              {strings.closeBtn}
+            </button>
+          </div>
+        </div>
+        <p className="cc-empty-hint">{projectStrings.subtitle}</p>
+        {!projects || projects.projects.length === 0 ? (
+          <p className="cc-empty-hint">{projectStrings.empty}</p>
+        ) : (
+          <ul className="cc-history-list">
+            {projects.projects.map((item) => (
+              <li key={item.id} className="cc-history-item cc-project-item">
+                <div className="cc-history-meta">
+                  <span className="cc-badge">
+                    {item.kind === 'session'
+                      ? strings.modes[item.mode]
+                      : projectStrings.draftTag}
+                  </span>
+                  <span className="cc-muted-sm cc-mono">
+                    {item.status === 'active' ? projectStrings.activeTag : projectStrings.endedTag}
+                  </span>
+                </div>
+                {renamingId === item.id ? (
+                  <form
+                    className="cc-project-rename"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!renameDraft.trim()) return;
+                      void projects.renameProject(item.id, renameDraft);
+                      setRenamingId(null);
+                    }}
+                  >
+                    <input
+                      type="text"
+                      className="cc-input"
+                      aria-label={projectStrings.renameInputLabel}
+                      value={renameDraft}
+                      maxLength={80}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                    />
+                    <button type="submit" className="cc-btn cc-btn--xs cc-btn--accent">
+                      {projectStrings.saveRenameBtn}
+                    </button>
+                    <button
+                      type="button"
+                      className="cc-btn cc-btn--xs"
+                      onClick={() => setRenamingId(null)}
+                    >
+                      {projectStrings.cancelRenameBtn}
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <p className="cc-history-prompt cc-project-name">{item.name}</p>
+                    <p className="cc-muted-sm">{item.prompt}</p>
+                    <div className="cc-project-meta">
+                      <span>{projectStrings.historyMeta(item.pinCount, item.takeawayCount)}</span>
+                      <span>{projectStrings.updatedMeta(new Date(item.updatedAt).toLocaleString())}</span>
+                    </div>
+                    <div className="cc-history-actions">
+                      <button
+                        type="button"
+                        className="cc-btn cc-btn--xs cc-btn--accent"
+                        onClick={() => {
+                          onOpenProject?.(item.id);
+                          setProjectsOpen(false);
+                        }}
+                      >
+                        {projectStrings.openBtn}
+                      </button>
+                      <button
+                        type="button"
+                        className="cc-btn cc-btn--xs"
+                        onClick={() => {
+                          setRenamingId(item.id);
+                          setRenameDraft(item.name);
+                        }}
+                      >
+                        {projectStrings.renameBtn}
+                      </button>
+                      <button
+                        type="button"
+                        className="cc-btn cc-btn--xs cc-btn--danger"
+                        onClick={() => {
+                          void projects.removeProject(item.id);
+                        }}
+                      >
+                        {projectStrings.deleteBtn}
+                      </button>
+                    </div>
+                  </>
+                )}
               </li>
             ))}
           </ul>

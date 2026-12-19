@@ -318,7 +318,7 @@ export function PartnerAvatar({
                   speaking={speaking}
                   thinking={thinking}
                   getVoiceLevel={getVoiceLevel}
-                  ariaLabel={`${t.partnerName} · ${sourceLabel}`}
+                  ariaLabel={`${t.partnerName}, ${sourceLabel}`}
                   cameraScale={isCompact ? 0.25 : 0.32}
                   onStateChange={setLoadState}
                 />
@@ -331,7 +331,7 @@ export function PartnerAvatar({
                   speaking={speaking}
                   thinking={thinking}
                   getVoiceLevel={getVoiceLevel}
-                  ariaLabel={`${t.partnerName} · ${sourceLabel}`}
+                  ariaLabel={`${t.partnerName}, ${sourceLabel}`}
                   onStateChange={setLoadState}
                 />
               </React.Suspense>
@@ -339,7 +339,7 @@ export function PartnerAvatar({
               <canvas
                 ref={mavatarCanvasRef}
                 className="avatar-canvas"
-                aria-label={`${t.partnerName} · ${sourceLabel}`}
+                aria-label={`${t.partnerName}, ${sourceLabel}`}
               />
             )}
 
@@ -372,7 +372,6 @@ export function PartnerAvatar({
             {!isCompact && (
               <div className="avatar-corner-meta">
                 <span>{sourceLabel}</span>
-                <span aria-hidden="true">·</span>
                 <span>{t.expressions[expression]}</span>
               </div>
             )}

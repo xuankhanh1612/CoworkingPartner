@@ -716,7 +716,6 @@ export function AvatarStudio({
             {!isCompact && (
               <div className="avatar-corner-meta">
                 <span>{sourceLabel}</span>
-                <span aria-hidden="true">·</span>
                 <span>{t.cameraStates[cameraStatusKey]}</span>
               </div>
             )}
@@ -870,7 +869,7 @@ export function AvatarStudio({
               aria-pressed={active}
               className={`avatar-expr-btn ${active ? 'avatar-expr-btn--active' : ''}`}
               onClick={() => onConfigChange({ expression: expr })}
-              title={`${idx + 1} · ${t.expressions[expr]}`}
+              title={`${idx + 1}. ${t.expressions[expr]}`}
             >
               {!isCompact && <span className="avatar-expr-key">{idx + 1}</span>}
               <span>{t.expressions[expr]}</span>
@@ -913,7 +912,7 @@ export function AvatarStudio({
               onClick={() => setActiveTab('lighting')}
             >
               {t.lightingTitle}
-              {lighting.enabled ? ` · ${t.lightingOn}` : ''}
+              {lighting.enabled ? `, ${t.lightingOn}` : ''}
             </button>
             <button
               type="button"
@@ -1201,7 +1200,7 @@ export function AvatarStudio({
                   <span>{t.bgCustom}</span>
                   <input
                     type="color"
-                    value={background === 'transparent' ? '#0A2A1B' : background === 'studio' ? '#0A2A1B' : background}
+                    value={background === 'transparent' ? '#030b06' : background === 'studio' ? '#030b06' : background}
                     onChange={(e) => onConfigChange({ background: e.target.value })}
                   />
                 </label>
@@ -1228,7 +1227,7 @@ export function AvatarStudio({
           <span>{t.avatarPrivacy}</span>
           {source.kind === 'sample' && (
             <>
-              <span aria-hidden="true"> · </span>
+              
               <span>{t.avatarCredit} </span>
               <a href={MIKO_TERMS_URL} target="_blank" rel="noopener noreferrer">
                 {t.avatarTerms}
@@ -1237,7 +1236,7 @@ export function AvatarStudio({
           )}
           {source.kind === 'aka' && (
             <>
-              <span aria-hidden="true"> · </span>
+              
               <span>{t.partnerCreditAka} </span>
               <a href={INOCHI_SOURCE_URL} target="_blank" rel="noopener noreferrer">
                 Inochi2D
@@ -1246,7 +1245,7 @@ export function AvatarStudio({
           )}
           {source.kind === 'midori' && (
             <>
-              <span aria-hidden="true"> · </span>
+              
               <span>{t.partnerCreditMidori} </span>
               <a href={INOCHI_SOURCE_URL} target="_blank" rel="noopener noreferrer">
                 Inochi2D
@@ -1255,7 +1254,7 @@ export function AvatarStudio({
           )}
           {source.kind === 'leafboy' && (
             <>
-              <span aria-hidden="true"> · </span>
+              
               <span>{t.partnerCreditLeafBoy} </span>
               <a href={OSA_SOURCE_URL} target="_blank" rel="noopener noreferrer">
                 Open Source Avatars
@@ -1264,7 +1263,7 @@ export function AvatarStudio({
           )}
           {source.kind === 'male' && (
             <>
-              <span aria-hidden="true"> · </span>
+              
               <span>{t.partnerCreditMale} </span>
               <a href={VROID_SAMPLES_URL} target="_blank" rel="noopener noreferrer">
                 VRoid Samples

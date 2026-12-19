@@ -6,6 +6,24 @@
 
 import { normalizeLanguage, type LanguageCode } from './languages.js';
 
+export interface CoCreatorProjectStrings {
+  heading: string;
+  subtitle: string;
+  empty: string;
+  openBtn: string;
+  renameBtn: string;
+  saveRenameBtn: string;
+  cancelRenameBtn: string;
+  deleteBtn: string;
+  renameInputLabel: string;
+  activeTag: string;
+  endedTag: string;
+  draftTag: string;
+  historyMeta: (pins: number, notes: number) => string;
+  updatedMeta: (when: string) => string;
+  savedHint: string;
+}
+
 export interface CoCreatorStrings {
   badge: string;
   title: string;
@@ -76,6 +94,7 @@ export interface CoCreatorStrings {
   deleteBtn: string;
   exportJsonBtn: string;
   clearAllBtn: string;
+  projects: CoCreatorProjectStrings;
   ops: {
     title: string;
     subtitle: string;
@@ -126,11 +145,11 @@ export interface CoCreatorStrings {
 }
 
 const VI_STRINGS: CoCreatorStrings = {
-  badge: 'Co-Creator · Chỉ tiền pháp định',
+  badge: 'Co-Creator, Chỉ tiền pháp định',
   title: 'Không gian phân tích & tư vấn AI miễn phí',
   subtitle:
     'Tách ý tưởng thành biểu đồ niềm tin, đặt câu hỏi làm rõ và nhận tư vấn thực tế ngay dưới màn hình làm việc — không cần API key.',
-  freeBadge: 'AI miễn phí · Không cần key',
+  freeBadge: 'AI miễn phí, Không cần key',
   historyBtn: 'Lịch sử',
   sendToPartnerBtn: 'Gửi tới Miko AI',
   modes: {
@@ -196,6 +215,24 @@ const VI_STRINGS: CoCreatorStrings = {
   deleteBtn: 'Xóa',
   exportJsonBtn: 'Xuất JSON',
   clearAllBtn: 'Xóa tất cả',
+  projects: {
+    heading: 'Dự án đã lưu',
+    subtitle:
+      'Mỗi phiên làm việc tạo một dự án lưu trong IndexedDB theo mã khách ẩn danh của thiết bị. Mở lại bất cứ lúc nào để tiếp tục với Co-Creator.',
+    empty: 'Chưa có dự án nào. Bắt đầu một phiên hoặc chỉnh sửa brief trong Co-Creator để tạo dự án đầu tiên.',
+    openBtn: 'Mở lại',
+    renameBtn: 'Đổi tên',
+    saveRenameBtn: 'Lưu tên',
+    cancelRenameBtn: 'Hủy',
+    deleteBtn: 'Xóa',
+    renameInputLabel: 'Tên dự án',
+    activeTag: 'Đang mở',
+    endedTag: 'Đã kết thúc',
+    draftTag: 'Bản nháp Co-Creator',
+    historyMeta: (pins, notes) => `${pins} ảnh chụp, ${notes} điểm chính`,
+    updatedMeta: (when) => `Cập nhật ${when}`,
+    savedHint: 'Tự động lưu vào dự án',
+  },
   ops: {
     title: 'Vận hành Cổng Game (Chỉ Fiat)',
     subtitle: 'Quản lý sổ đơn hàng bằng thẻ tín dụng, chuyển khoản ngân hàng và điểm cổng game.',
@@ -246,11 +283,11 @@ const VI_STRINGS: CoCreatorStrings = {
 };
 
 const JA_STRINGS: CoCreatorStrings = {
-  badge: 'Co-Creator · 法定通貨のみ',
+  badge: 'Co-Creator, 法定通貨のみ',
   title: '無料AI 分析＆相談ワークスペース',
   subtitle:
     '作業画面のすぐ下でアイデアをビリーフグラフに整理し、確認質問や実践アドバイスを受け取れます（APIキー不要）。',
-  freeBadge: '無料AI · キー不要',
+  freeBadge: '無料AI, キー不要',
   historyBtn: '履歴',
   sendToPartnerBtn: 'Miko AIへ送信',
   modes: {
@@ -316,6 +353,24 @@ const JA_STRINGS: CoCreatorStrings = {
   deleteBtn: '削除',
   exportJsonBtn: 'JSON出力',
   clearAllBtn: 'すべて削除',
+  projects: {
+    heading: '保存されたプロジェクト',
+    subtitle:
+      '作業セッションごとに 1 つのプロジェクトが端末の匿名ゲスト ID に紐づいて IndexedDB に保存されます。いつでも開き直して Co-Creator を続けられます。',
+    empty: 'プロジェクトはまだありません。セッションを始めるか Co-Creator でブリーフを編集すると作成されます。',
+    openBtn: '開く',
+    renameBtn: '名前を変更',
+    saveRenameBtn: '名前を保存',
+    cancelRenameBtn: 'キャンセル',
+    deleteBtn: '削除',
+    renameInputLabel: 'プロジェクト名',
+    activeTag: '開いています',
+    endedTag: '終了済み',
+    draftTag: 'Co-Creator ドラフト',
+    historyMeta: (pins, notes) => `スナップショット ${pins} 件、要点 ${notes} 件`,
+    updatedMeta: (when) => `更新日時 ${when}`,
+    savedHint: 'プロジェクトに自動保存',
+  },
   ops: {
     title: 'ゲームポータル運営（法定通貨のみ）',
     subtitle: 'クレジットカード、銀行振込、ポータルクレジットで注文台帳を管理。',
@@ -366,11 +421,11 @@ const JA_STRINGS: CoCreatorStrings = {
 };
 
 const EN_STRINGS: CoCreatorStrings = {
-  badge: 'Co-Creator · Fiat Only',
+  badge: 'Co-Creator, Fiat Only',
   title: 'Free AI analysis & consultation studio',
   subtitle:
     'Map your brief into a belief graph, answer focused clarifying questions, and get practical advice right beneath your live workspace — no API key needed.',
-  freeBadge: 'Free AI · No key',
+  freeBadge: 'Free AI, No key',
   historyBtn: 'History',
   sendToPartnerBtn: 'Send to Miko AI',
   modes: {
@@ -436,6 +491,24 @@ const EN_STRINGS: CoCreatorStrings = {
   deleteBtn: 'Delete',
   exportJsonBtn: 'Export JSON',
   clearAllBtn: 'Clear all',
+  projects: {
+    heading: 'Saved projects',
+    subtitle:
+      'Each work session creates one project stored in IndexedDB under this device’s anonymous guest ID. Reopen any of them to keep working with the Co-Creator.',
+    empty: 'No projects yet. Start a session or edit a brief in the Co-Creator to create your first project.',
+    openBtn: 'Open',
+    renameBtn: 'Rename',
+    saveRenameBtn: 'Save name',
+    cancelRenameBtn: 'Cancel',
+    deleteBtn: 'Delete',
+    renameInputLabel: 'Project name',
+    activeTag: 'Open now',
+    endedTag: 'Ended',
+    draftTag: 'Co-Creator draft',
+    historyMeta: (pins, notes) => `${pins} snapshots, ${notes} takeaways`,
+    updatedMeta: (when) => `Updated ${when}`,
+    savedHint: 'Auto-saved to project',
+  },
   ops: {
     title: 'Game Portal Ops (Fiat Only)',
     subtitle: 'Reconcile orders settled via Credit Card, Bank Transfer, and Portal Credits.',

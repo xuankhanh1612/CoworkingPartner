@@ -10,6 +10,8 @@ const LIGHTING_KEY = 'coworking-avatar-lighting';
 const BG_KEY = 'coworking-avatar-bg';
 
 export const DEFAULT_AVATAR_BG = 'studio';
+// Matches --bg in styles.css; the studio viewport paints its own token colour underneath.
+export const DEFAULT_STAGE_BG = '#030b06';
 
 export function loadAvatarLighting(): LightingSettings {
   if (typeof window === 'undefined') return { ...DEFAULT_LIGHTING };
@@ -53,9 +55,9 @@ export function saveAvatarBg(bg: string): void {
 
 export function resolveAvatarBgColor(bg: string): string | undefined {
   if (bg === 'transparent') return 'transparent';
-  if (bg === 'studio') return '#0A2A1B';
+  if (bg === 'studio') return DEFAULT_STAGE_BG;
   if (/^#[0-9a-fA-F]{6}$/.test(bg)) return bg;
-  return '#0A2A1B';
+  return DEFAULT_STAGE_BG;
 }
 
 export function spectrumRmsLevel(bins: Uint8Array | null, gain = 1.6): number {

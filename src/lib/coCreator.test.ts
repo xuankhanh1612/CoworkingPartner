@@ -13,8 +13,8 @@ import {
   evaluateVoodooGate,
   extractJsonObject,
   sanitizeNoCryptoText,
-} from './coCreator';
-import { getCoCreatorStrings } from './coCreatorI18n';
+} from './coCreator.ts';
+import { getCoCreatorStrings } from './coCreatorI18n.ts';
 
 const BANNED_PATTERN = /solana|pump\.fun|raydium|usdc|usdt|crypto/i;
 

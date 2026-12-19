@@ -143,7 +143,7 @@ export function PostStage({
             <h1 className="setup-heading">{t.appName}</h1>
           </div>
           <p className="setup-subtitle">
-            {t.sessionRecap} · {formatRecapMeta(focusLabel, durationSec, pins.length, language)}
+            {t.sessionRecap}, {formatRecapMeta(focusLabel, durationSec, pins.length, language)}
           </p>
         </div>
 
@@ -193,7 +193,7 @@ export function PostStage({
                     <CropMarks hoverOnly />
                     <img
                       src={pin.imageUrl}
-                      alt={`${base.snapshotHeading} · ${formatClock(pin.timestampSec)}`}
+                      alt={`${base.snapshotHeading}, ${formatClock(pin.timestampSec)}`}
                       className="pin-thumb-img"
                     />
                   </button>
@@ -318,7 +318,7 @@ export function PostStage({
           <div className="pin-dialog-inner">
             <img
               src={activePin.imageUrl}
-              alt={`${base.snapshotHeading} · ${formatClock(activePin.timestampSec)}`}
+              alt={`${base.snapshotHeading}, ${formatClock(activePin.timestampSec)}`}
               className="pin-dialog-img"
             />
             <div className="pin-dialog-footer">

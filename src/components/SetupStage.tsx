@@ -223,7 +223,7 @@ export function SetupStage({
           </div>
 
           <p className="setup-disclaimer">
-            {t.noKeyNeeded} · {FREE_AI_LABEL}
+            {t.noKeyNeeded} {FREE_AI_LABEL}
           </p>
         </div>
       </div>

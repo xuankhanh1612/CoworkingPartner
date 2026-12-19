@@ -141,23 +141,23 @@ export function GamePortalPanel({ strings, onApplyToPrompt }: GamePortalPanelPro
       </div>
 
       <div className="cc-kpi-grid">
-        <div className="cc-kpi-card">
+        <div className="cc-kpi-cell">
           <span className="cc-kpi-label">{strings.kpis.totalRevenue}</span>
           <strong className="cc-kpi-value">${totalRevenue.toFixed(2)}</strong>
         </div>
-        <div className="cc-kpi-card">
+        <div className="cc-kpi-cell">
           <span className="cc-kpi-label">{strings.kpis.ordersCount}</span>
           <strong className="cc-kpi-value">{orders.length}</strong>
         </div>
-        <div className="cc-kpi-card">
+        <div className="cc-kpi-cell">
           <span className="cc-kpi-label">{strings.kpis.delayedOrders}</span>
           <strong className={`cc-kpi-value ${delayedCount > 0 ? 'cc-text-warn' : 'cc-text-ok'}`}>
             {delayedCount}
           </strong>
         </div>
-        <div className="cc-kpi-card">
+        <div className="cc-kpi-cell">
           <span className="cc-kpi-label">{strings.kpis.paymentRails}</span>
-          <strong className="cc-kpi-value cc-kpi-value--sm">Card · Bank · Credits</strong>
+          <strong className="cc-kpi-value cc-kpi-value--sm">Card, bank transfer, credits</strong>
         </div>
       </div>
 
