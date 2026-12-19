@@ -79,6 +79,7 @@ export interface CoCreatorStrings {
   copyAdviceBtn: string;
   copiedLabel: string;
   engineLabels: {
+    'gemini-key': string;
     'gemini-nano': string;
     pollinations: string;
     local: string;
@@ -200,6 +201,7 @@ const VI_STRINGS: CoCreatorStrings = {
   copyAdviceBtn: 'Sao chép tư vấn',
   copiedLabel: 'Đã sao chép',
   engineLabels: {
+    'gemini-key': 'Gemini AI (API key của bạn)',
     'gemini-nano': 'Gemini Nano (trên máy)',
     pollinations: 'Pollinations Free AI',
     local: 'Bộ phân tích cục bộ',
@@ -338,6 +340,7 @@ const JA_STRINGS: CoCreatorStrings = {
   copyAdviceBtn: '提案をコピー',
   copiedLabel: 'コピー済み',
   engineLabels: {
+    'gemini-key': 'Gemini AI（あなたのAPIキー）',
     'gemini-nano': 'Gemini Nano（ローカル）',
     pollinations: 'Pollinations Free AI',
     local: 'ローカル分析エンジン',
@@ -476,6 +479,7 @@ const EN_STRINGS: CoCreatorStrings = {
   copyAdviceBtn: 'Copy advice',
   copiedLabel: 'Copied',
   engineLabels: {
+    'gemini-key': 'Gemini AI (your API key)',
     'gemini-nano': 'Gemini Nano (on-device)',
     pollinations: 'Pollinations Free AI',
     local: 'Local analyzer',

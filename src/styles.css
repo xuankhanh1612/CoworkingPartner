@@ -404,7 +404,7 @@ input {
   top: calc(100% + 8px);
   inset-inline-end: 0;
   z-index: 70;
-  width: min(460px, calc(100% - 32px));
+  width: min(460px, calc(100vw - 32px));
   max-height: min(72dvh, 520px);
   padding: var(--space-sm);
   border-radius: var(--radius-stage);
@@ -2274,6 +2274,42 @@ input {
   .setup-header-actions {
     width: 100%;
     justify-content: flex-start;
+    gap: var(--space-xs);
+  }
+
+  /* Phones: language pill + AI status share the first row; the API key
+     button and the copy button flow onto the next row and fill it. */
+  .setup-header-actions > * {
+    min-width: 0;
+    justify-content: center;
+  }
+
+  .setup-header-actions > .lang-toggle-wrap {
+    flex: 0 0 auto;
+  }
+
+  .setup-header-actions > .free-ai-status-badge {
+    flex: 1 1 8rem;
+  }
+
+  .setup-header-actions > .header-key-btn,
+  .setup-header-actions > .post-copy-btn {
+    flex: 1 1 auto;
+  }
+
+  .setup-header-actions .lang-toggle-btn {
+    min-height: 44px;
+  }
+
+  .setup-header-actions .free-ai-status-badge {
+    height: 44px;
+  }
+
+  .setup-header-actions .header-key-btn > span,
+  .setup-header-actions .post-copy-btn > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .lang-toggle-btn {
@@ -4774,7 +4810,14 @@ input {
    --------------------------------------------------------------------------- */
 
 .app-shell {
-  background-image: none;
+  background-image:
+    linear-gradient(to right, var(--grid-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-major) 1px, transparent 1px),
+    linear-gradient(to right, var(--grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-size: 70px 70px, 70px 70px, 14px 14px, 14px 14px;
+  background-position: -1px -1px;
+  background-attachment: fixed;
 }
 
 .app-header {
@@ -5225,8 +5268,16 @@ input {
   color: var(--text-secondary);
 }
 
+/* Language popover: fixed to the viewport so the 460px two-column grid can
+   never be clipped by the header's own column or by a narrow wrap. */
 .lang-popover {
-  width: min(460px, calc(100% - var(--s-6)));
+  position: fixed;
+  top: 84px;
+  inset-inline-end: var(--gutter);
+  z-index: 70;
+  width: min(460px, calc(100vw - 2 * var(--gutter)));
+  max-width: calc(100vw - 2 * var(--gutter));
+  max-height: min(72dvh, 520px);
   border-radius: var(--radius);
   border-color: var(--border);
   background-color: var(--surface-elevated);
@@ -6006,6 +6057,214 @@ input {
   letter-spacing: var(--tracking-display);
 }
 
+/* The stage fade-in leaves a transform on the wrapper; a transformed ancestor
+   becomes the containing block for position: fixed, which pushed the language
+   sheet and the key dialog to the bottom of a 3000px page on phones. */
+.app-stage--entering {
+  animation: none;
+}
+
+
+/* ---------------------------------------------------------------------------
+   Responsive pass: language toggle, header actions, live dock, captions, Co-Creator
+   --------------------------------------------------------------------------- */
+
+/* Language toggle button: never mix native name + short code in one row.
+   Full native name from 40rem up; short code only on phones. */
+@media (max-width: 40rem) {
+  .lang-toggle-label {
+    display: none;
+  }
+
+  .lang-toggle-code-mobile {
+    display: inline;
+  }
+
+  .lang-toggle-btn {
+    gap: var(--space-2xs);
+    padding: 0 var(--space-sm);
+  }
+}
+
+/* Live dock: below the desktop width the action row scrolls horizontally
+   instead of being clipped by the 1120px stage. */
+@media (max-width: 64rem) {
+  .dock-inner {
+    width: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+    position: relative;
+  }
+
+  .dock-scroll-group {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .dock-scroll-group::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dock-band {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+  }
+}
+
+/* Captions: clip the rolling track to the viewport instead of letting it
+   bleed past the left edge while scrolling. */
+.captions-stage,
+.captions-viewport {
+  overflow: hidden;
+}
+
+@media (max-width: 30rem) {
+  .setup-header-actions .header-key-btn--missing > span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cc-project-meta {
+    row-gap: var(--space-2xs);
+  }
+
+  .cocreator-header-actions {
+    width: 100%;
+  }
+
+  .cocreator-header-actions > .cc-btn {
+    flex: 1 1 auto;
+  }
+}
+
+/* Optional API key: manual key input in the dialog + smart badge state */
+.header-key-btn--added {
+  border-color: var(--success-line);
+  background-color: transparent;
+  color: var(--text-primary);
+}
+
+.free-ai-status-badge--smart {
+  border-color: var(--accent-line);
+  color: var(--text-primary);
+}
+
+.free-ai-status-badge--smart .header-key-dot {
+  background-color: var(--accent);
+}
+
+.key-modal-form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  margin-top: var(--space-2xs);
+  width: 100%;
+}
+
+.key-modal-label {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.key-modal-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2xs);
+  width: 100%;
+}
+
+.key-modal-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--field);
+  border-radius: var(--radius);
+  background-color: var(--surface-well);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  font-size: var(--fs-sm);
+}
+
+.key-modal-input::placeholder {
+  color: var(--text-muted);
+}
+
+.key-modal-input:focus,
+.key-modal-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-color: var(--field);
+}
+
+.key-modal-reveal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--control-h);
+  height: var(--control-h);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.key-modal-reveal:hover {
+  background-color: var(--surface-pill);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.key-modal-error {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.45;
+  color: var(--danger);
+}
+
+.key-modal-privacy {
+  margin: 0;
+  font-size: var(--fs-xs);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.key-modal-picker-btn,
+.key-modal-remove-btn {
+  height: var(--control-h);
+  padding: 0 var(--space-md);
+}
+
+/* Dual-avatar quick bars: "Turn off avatar" sits on its own line above each
+   panel's action buttons, so the camera and partner panels stay symmetrical. */
+.avatar-toggle-row {
+  flex-basis: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.avatar-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.avatar-action-row:empty {
+  display: none;
+}
+
 /* Responsive: phone, tablet, laptop */
 @media (max-width: 64rem) {
   .setup-stage-card,
@@ -6317,15 +6576,16 @@ input {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  /* Bottom sheet: anchor to the viewport, never to the toggle's own wrap */
   .lang-popover {
-    position: fixed;
+    top: auto;
+    bottom: 0;
     left: 0;
     right: 0;
-    bottom: 0;
-    top: auto;
-    inset-inline-end: auto;
-    z-index: var(--z-dropdown);
-    width: 100%;
+    inset-inline-start: 0;
+    inset-inline-end: 0;
+    width: auto;
+    max-width: none;
     max-height: 78dvh;
     padding: var(--space-sm) var(--space-md) calc(var(--space-md) + env(safe-area-inset-bottom, 0px));
     border-radius: var(--radius) var(--radius) 0 0;
@@ -6386,6 +6646,14 @@ input {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-2xs);
+  }
+
+  .avatar-toggle-row {
+    grid-column: 1 / -1;
+  }
+
+  .avatar-action-row {
+    display: contents;
   }
 
   .avatar-quick-bar .avatar-action-btn,

@@ -19,6 +19,7 @@ import {
   saveAvatarBg,
   saveAvatarLighting,
 } from './avatar/settings.ts';
+import { ApiKeyModal } from './components/ApiKeyModal.tsx';
 import type { AvatarStudioConfig } from './components/AvatarStudio.tsx';
 import {
   CoCreatorPanel,
@@ -66,6 +67,7 @@ import {
   type ProjectRecord,
 } from './lib/projectsDb.ts';
 import { useProjects } from './hooks/useProjects.ts';
+import { useUserApiKey } from './hooks/useUserApiKey.ts';
 import type { GroundingSource } from './lib/grounding.js';
 import { formatClock, type PinnedFrame } from './lib/recapMarkdown.js';
 import {
@@ -174,6 +176,14 @@ function WorkspaceApp({
   const [stage, setStage] = useState<Stage>(initialStage);
   const [stageExiting, setStageExiting] = useState(false);
   const [headerScrolled, setHeaderScrolled] = useState(false);
+
+  // Optional smarter AI: a user-pasted Gemini key kept only in this browser.
+  // Without a key the app stays on keyless Free AI.
+  const { hasKey: hasApiKey, saveKey: saveApiKey, clearKey: removeApiKey } = useUserApiKey({
+    disabled: Boolean(qaMode),
+    initialHasKey: false,
+  });
+  const [apiKeyModalOpen, setApiKeyModalOpen] = useState(qaMode === 'missing-key-modal');
 
   // 24-language preference + RTL direction sync
   const [language, setLanguageState] = useState<LanguageCode>(initialLanguage);
@@ -436,7 +446,10 @@ function WorkspaceApp({
         if (!mountedRef.current || controller.signal.aborted) return;
         const msg = err instanceof Error ? err.message : '';
         const cat = getTranslationCatalog(languageRef.current);
-        if (msg.startsWith('RATE_LIMIT:')) {
+        if (msg.startsWith('GEMINI_KEY_INVALID')) {
+          removeApiKey();
+          setStatusMessage(cat.keyModalVerifyInvalid);
+        } else if (msg.startsWith('RATE_LIMIT:')) {
           const waitSec = Number(msg.split(':')[1]) || 30;
           setStatusMessage(cat.rateLimitHint(waitSec));
         } else {
@@ -449,7 +462,7 @@ function WorkspaceApp({
         }
       }
     },
-    [appendPartnerMessage],
+    [appendPartnerMessage, removeApiKey],
   );
 
   const sendUserMessageRef = useRef(sendUserMessage);
@@ -1018,6 +1031,22 @@ function WorkspaceApp({
     if (lastRecapInputRef.current) void runRecapGeneration(lastRecapInputRef.current);
   }, [runRecapGeneration]);
 
+  const handleSaveApiKey = useCallback(
+    (key: string) => {
+      const saved = saveApiKey(key);
+      if (saved) {
+        setStatusMessage(null);
+        setRecapError(null);
+      }
+      return saved;
+    },
+    [saveApiKey],
+  );
+
+  const handleRemoveApiKey = useCallback(() => {
+    removeApiKey();
+  }, [removeApiKey]);
+
   const handleNewSession = useCallback(() => {
     recapAbortRef.current?.abort();
     recapAbortRef.current = null;
@@ -1131,6 +1160,8 @@ function WorkspaceApp({
             startingMode={startingMode}
             onStartConversation={() => void beginLiveSession(false)}
             onShareScreenAndStart={() => void beginLiveSession(true)}
+            hasApiKey={hasApiKey}
+            onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
           />
           <CoCreatorPanel
             language={language}
@@ -1232,6 +1263,8 @@ function WorkspaceApp({
             recapError={recapError}
             onRetryRecap={handleRetryRecap}
             onNewSession={handleNewSession}
+            hasApiKey={hasApiKey}
+            onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
           />
           <div className="cocreator-post-host">
             <CoCreatorPanel
@@ -1247,6 +1280,15 @@ function WorkspaceApp({
           </div>
         </main>
       )}
+
+      <ApiKeyModal
+        open={apiKeyModalOpen}
+        hasKey={hasApiKey}
+        language={language}
+        onClose={() => setApiKeyModalOpen(false)}
+        onSaveKey={handleSaveApiKey}
+        onRemoveKey={handleRemoveApiKey}
+      />
     </div>
   );
 }

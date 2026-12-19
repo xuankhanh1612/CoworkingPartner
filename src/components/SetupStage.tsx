@@ -12,7 +12,7 @@ import { FREE_AI_LABEL } from '../lib/freeAi.ts';
 import type { LanguageCode } from '../lib/languages.js';
 import { FOCUS_MODES, type FocusId } from '../lib/voices.js';
 import { AvatarStudio, type AvatarStudioConfig } from './AvatarStudio.tsx';
-import { CoWorkingIcon } from './Icons.tsx';
+import { CoWorkingIcon, KeyIcon } from './Icons.tsx';
 import { LanguageToggle } from './LanguageToggle.tsx';
 import { PartnerAvatar, type PartnerAvatarSource } from './PartnerAvatar.tsx';
 
@@ -41,6 +41,8 @@ export interface SetupStageProps {
   startingMode?: 'screen' | 'mic' | null;
   onStartConversation: () => void;
   onShareScreenAndStart: () => void;
+  hasApiKey: boolean;
+  onOpenApiKeyModal: () => void;
 }
 
 export function SetupStage({
@@ -68,6 +70,8 @@ export function SetupStage({
   startingMode = null,
   onStartConversation,
   onShareScreenAndStart,
+  hasApiKey,
+  onOpenApiKeyModal,
 }: SetupStageProps) {
   const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -106,10 +110,30 @@ export function SetupStage({
 
         <div className="setup-header-actions">
           <LanguageToggle language={language} onChange={onLanguageChange} />
-          <span className="free-ai-status-badge">
+          <span
+            className={`free-ai-status-badge ${hasApiKey ? 'free-ai-status-badge--smart' : ''}`}
+          >
             <span className="header-key-dot" aria-hidden="true" />
-            <span>{t.freeAiBadge}</span>
+            <span>{hasApiKey ? t.smartAiBadge : t.freeAiBadge}</span>
           </span>
+          <button
+            type="button"
+            className={`header-key-btn ${hasApiKey ? 'header-key-btn--added' : 'header-key-btn--missing'}`}
+            aria-haspopup="dialog"
+            onClick={onOpenApiKeyModal}
+          >
+            {hasApiKey ? (
+              <>
+                <span className="header-key-dot" aria-hidden="true" />
+                <span>{t.apiKey}</span>
+              </>
+            ) : (
+              <>
+                <KeyIcon size={16} />
+                <span>{t.addApiKey}</span>
+              </>
+            )}
+          </button>
         </div>
       </header>
 
@@ -223,7 +247,9 @@ export function SetupStage({
           </div>
 
           <p className="setup-disclaimer">
-            {t.noKeyNeeded} {FREE_AI_LABEL}
+            {hasApiKey
+              ? `${t.keyModalTitleConnected} · ${t.smartAiBadge}`
+              : `${t.noKeyNeeded} ${FREE_AI_LABEL}`}
           </p>
         </div>
       </div>
