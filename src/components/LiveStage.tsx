@@ -418,19 +418,6 @@ export function LiveStage({
                 <div className="live-dual-arena">
                   {showAvatars && (
                     <div className="live-dual-avatars">
-                      <AvatarStudio
-                        t={t}
-                        title={t.youAvatarTitle}
-                        config={avatarConfig}
-                        onConfigChange={onAvatarConfigChange}
-                        enabled={userAvatarEnabled}
-                        onToggleEnabled={onToggleUserAvatar}
-                        variant="hero"
-                        getLiveVoiceSpectrum={getUserSpectrum}
-                        liveVoiceActive={activeSpeaker === 'you'}
-                        allowHotkeys={false}
-                        hideCredit
-                      />
                       <PartnerAvatar
                         t={t}
                         source={partnerSource}
@@ -450,6 +437,19 @@ export function LiveStage({
                         onReplay={onReplayPartner}
                         onStopSpeaking={onStopPartnerSpeech}
                         variant="hero"
+                      />
+                      <AvatarStudio
+                        t={t}
+                        title={t.youAvatarTitle}
+                        config={avatarConfig}
+                        onConfigChange={onAvatarConfigChange}
+                        enabled={userAvatarEnabled}
+                        onToggleEnabled={onToggleUserAvatar}
+                        variant="hero"
+                        getLiveVoiceSpectrum={getUserSpectrum}
+                        liveVoiceActive={activeSpeaker === 'you'}
+                        allowHotkeys={false}
+                        hideCredit
                       />
                     </div>
                   )}

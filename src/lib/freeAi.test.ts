@@ -73,7 +73,7 @@ test('getTranslationCatalog provides complete avatar and free-AI labels across l
     assert.ok(cat.turnOffAvatar.trim().length > 0);
     assert.ok(cat.turnOnAvatar.trim().length > 0);
     assert.ok(cat.messagePlaceholder.trim().length > 0);
-    assert.equal(cat.gemini, 'Miko (AI)');
+    assert.equal(cat.gemini, 'Miko');
   }
   assert.match(getTranslationCatalog('vi').freeAiBadge, /Không cần key/i);
   assert.match(getTranslationCatalog('ja').freeAiBadge, /キー不要/);

@@ -169,7 +169,7 @@ function WorkspaceApp({
 
   // Avatar 1 (You — camera-tracked)
   const [avatarConfig, setAvatarConfig] = useState<AvatarStudioConfig>(() => ({
-    source: { kind: 'sample' },
+    source: { kind: 'male' },
     lighting: loadAvatarLighting(),
     background: loadAvatarBg(),
     fit: 'contain',
@@ -196,8 +196,8 @@ function WorkspaceApp({
   const [userAvatarEnabled, setUserAvatarEnabled] = useState(true);
   const [partnerAvatarEnabled, setPartnerAvatarEnabled] = useState(true);
 
-  // Avatar 2 (Partner — Aka Inochi2D default, switchable to Midori / VRM / Miko / custom file)
-  const [partnerSource, setPartnerSource] = useState<PartnerAvatarSource>({ kind: 'aka' });
+  // Avatar 2 (Partner — Miko default, switchable to Aka / Midori / VRM / custom file)
+  const [partnerSource, setPartnerSource] = useState<PartnerAvatarSource>({ kind: 'classic' });
   const [partnerExpression, setPartnerExpression] = useState<LiveExpression>('smile');
   const [partnerSpeaking, setPartnerSpeaking] = useState(false);
   const [partnerThinking, setPartnerThinking] = useState(false);

@@ -415,6 +415,16 @@ export function PartnerAvatar({
               <>
                 <button
                   type="button"
+                  className={`avatar-action-btn ${source.kind === 'classic' ? 'avatar-action-btn--active' : ''}`}
+                  onClick={() => {
+                    setNotice(null);
+                    onSourceChange({ kind: 'classic' });
+                  }}
+                >
+                  <span>{t.partnerClassic}</span>
+                </button>
+                <button
+                  type="button"
                   className={`avatar-action-btn ${source.kind === 'aka' ? 'avatar-action-btn--active' : ''}`}
                   onClick={() => {
                     setNotice(null);
@@ -452,16 +462,6 @@ export function PartnerAvatar({
                   }}
                 >
                   <span>{t.partnerMale}</span>
-                </button>
-                <button
-                  type="button"
-                  className={`avatar-action-btn ${source.kind === 'classic' ? 'avatar-action-btn--active' : ''}`}
-                  onClick={() => {
-                    setNotice(null);
-                    onSourceChange({ kind: 'classic' });
-                  }}
-                >
-                  <span>{t.partnerClassic}</span>
                 </button>
                 <button
                   type="button"

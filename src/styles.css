@@ -2877,7 +2877,7 @@ input {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  max-width: calc(100% - 140px);
+  max-width: calc(100% - 20px);
   padding: 4px 10px;
   border-radius: 7px;
   background-color: rgba(7, 31, 20, 0.78);
@@ -3543,9 +3543,16 @@ input {
   flex-shrink: 0;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1024px) {
+  .setup-stage-card {
+    padding: 20px 20px 18px;
+  }
+
   .dual-setup-grid,
-  .live-dual-avatars,
+  .live-dual-avatars {
+    gap: var(--s-4);
+  }
+
   .live-visual-row--split-dual {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -3555,30 +3562,74 @@ input {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s-3);
   }
+
+  .avatar-quick-bar .avatar-action-btn,
+  .avatar-expressions .avatar-expr-btn {
+    white-space: nowrap;
+  }
+
+  .avatar-corner-meta {
+    font-size: 0.7rem;
+    padding: 3px 8px;
+  }
+}
+
+@media (max-width: 720px) {
+  .dual-setup-grid,
+  .live-dual-avatars {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-5);
+  }
+
+  .dual-avatar-slot--partner {
+    order: -1;
+  }
 }
 
 @media (max-width: 640px) {
+  .setup-stage-card {
+    padding: 16px 14px 16px;
+    border-radius: 16px;
+  }
+
   .avatar-sliders-2col {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .avatar-viewport {
-    min-height: 220px;
+    aspect-ratio: 4 / 3;
+    min-height: 230px;
+    max-height: 320px;
   }
 
   .avatar-action-btn,
   .chat-mic-btn,
   .chat-composer-input,
   .chat-send-btn {
-    min-height: 44px;
+    min-height: 40px;
+  }
+
+  .avatar-quick-bar {
+    gap: 6px;
+  }
+
+  .avatar-quick-bar .avatar-action-btn {
+    white-space: nowrap;
+    padding: 0 11px;
+    font-size: var(--fs-xs);
   }
 
   .live-screen-avatars-stack {
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .setup-cta-row {
+    width: 100%;
+  }
+
   .setup-cta-btn-wide {
     width: 100%;
+    min-width: 0;
     min-height: 46px;
   }
 
@@ -3597,7 +3648,18 @@ input {
   }
 
   .avatar-corner-meta {
-    max-width: calc(100% - 96px);
+    max-width: calc(100% - 24px);
+    font-size: 0.72rem;
+  }
+
+  .setup-toolbar {
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .setup-toolbar-spacer {
+    display: none;
   }
 
   .setup-toolbar .segmented-group {
