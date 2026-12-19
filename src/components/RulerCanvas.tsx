@@ -78,8 +78,12 @@ export function RulerCanvas({
     let rafId = 0;
     let lastDrawTime = 0;
 
-    const activeColor = speaker === 'gemini' ? '#F8D514' : '#FFEECC';
-    const borderColor = '#224F3A';
+    const readToken = (name: string, fallback: string) => {
+      const v = getComputedStyle(canvas).getPropertyValue(name).trim();
+      return v || fallback;
+    };
+    const activeColor = speaker === 'gemini' ? readToken('--accent', '#bcf053') : readToken('--text-primary', '#ecf0e8');
+    const borderColor = readToken('--border', '#212e26');
 
     const drawFrame = (timestamp: number) => {
       const reduced = reducedMotionQuery.matches;
@@ -224,8 +228,10 @@ export function MiniRulerCanvas({
       ctx.clearRect(0, 0, cssW, cssH);
 
       const bins = getSpectrum ? getSpectrum() : null;
-      const color =
-        speaker === 'gemini' ? '#F8D514' : speaker === 'you' ? '#FFEECC' : '#224F3A';
+      const accent = getComputedStyle(canvas).getPropertyValue('--accent').trim() || '#bcf053';
+      const ink = getComputedStyle(canvas).getPropertyValue('--text-primary').trim() || '#ecf0e8';
+      const line = getComputedStyle(canvas).getPropertyValue('--border').trim() || '#212e26';
+      const color = speaker === 'gemini' ? accent : speaker === 'you' ? ink : line;
       const tickCount = 5;
       const center = 2;
 
@@ -244,7 +250,7 @@ export function MiniRulerCanvas({
 
         const h = Math.max(3, Math.min(cssH, 3 + smoothedRef.current[i] * 13));
         const x = 4 + i * 8;
-        ctx.fillStyle = smoothedRef.current[i] > 0.03 ? color : '#224F3A';
+        ctx.fillStyle = smoothedRef.current[i] > 0.03 ? color : line;
         ctx.fillRect(x, cssH - h, 2, h);
       }
 

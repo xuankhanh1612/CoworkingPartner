@@ -20,7 +20,10 @@ import {
   saveAvatarLighting,
 } from './avatar/settings.ts';
 import type { AvatarStudioConfig } from './components/AvatarStudio.tsx';
-import { CoCreatorPanel } from './components/CoCreatorPanel.tsx';
+import {
+  CoCreatorPanel,
+  type CoCreatorRestore,
+} from './components/CoCreatorPanel.tsx';
 import { CoWorkingIcon } from './components/Icons.tsx';
 import { LanguageToggle } from './components/LanguageToggle.tsx';
 import { LiveStage } from './components/LiveStage.tsx';
@@ -52,6 +55,18 @@ import {
   isSpeechRecognitionSupported,
 } from './lib/freeSpeech.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './lib/languages.js';
+import type { ProjectsController } from './hooks/useProjects.ts';
+import {
+  buildProject,
+  deriveProjectName,
+  getProject,
+  patchProject,
+  type CoCreatorProjectState,
+  type ProjectPin,
+  type ProjectRecord,
+} from './lib/projectsDb.ts';
+import { useProjects } from './hooks/useProjects.ts';
+import type { GroundingSource } from './lib/grounding.js';
 import { formatClock, type PinnedFrame } from './lib/recapMarkdown.js';
 import {
   DEFAULT_FOCUS,
@@ -93,6 +108,23 @@ function readInitialLanguage(): LanguageCode {
     // Ignore storage/URL errors.
   }
   return 'en';
+}
+
+function createEphemeralProjectId(): string {
+  try {
+    return crypto.randomUUID();
+  } catch {
+    return `p-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  }
+}
+
+function toProjectPins(pins: PinnedFrame[]): ProjectPin[] {
+  return pins.map((pin) => ({
+    id: pin.id,
+    imageUrl: pin.imageUrl,
+    timestampSec: pin.timestampSec,
+    captions: pin.captions.map((cap) => ({ speaker: cap.speaker, text: cap.text })),
+  }));
 }
 
 export function App() {
@@ -211,6 +243,7 @@ function WorkspaceApp({
   const [focus, setFocus] = useState<FocusId>(DEFAULT_FOCUS);
   const focusRef = useRef(focus);
   focusRef.current = focus;
+  const focusLabelRef = useRef('');
   const [micBlocked, setMicBlocked] = useState(qaMode === 'mic-blocked');
   const [pickerCancelled, setPickerCancelled] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -265,6 +298,40 @@ function WorkspaceApp({
   );
   const [recapLoading, setRecapLoading] = useState(qaMode === 'post-loading');
   const [recapError, setRecapError] = useState<string | null>(null);
+
+  // Projects: one project per work session, persisted in IndexedDB under the
+  // device's anonymous guest id, with the Co-Creator working state attached.
+  const projects = useProjects();
+  const createProjectRow = projects.createProject;
+  const projectsOwnerId = projects.ownerId;
+  const projectsRef = useRef(projects);
+  projectsRef.current = projects;
+  const [activeProject, setActiveProject] = useState<ProjectRecord | null>(null);
+  const activeProjectRef = useRef<ProjectRecord | null>(null);
+  activeProjectRef.current = activeProject;
+  const cocreatorStateRef = useRef<CoCreatorProjectState | null>(null);
+  const [cocreatorRestore, setCocreatorRestore] = useState<CoCreatorRestore | null>(null);
+  const projectIdRef = useRef<string>(createEphemeralProjectId());
+  const transcriptRef = useRef<TranscriptEntry[]>([]);
+  const [qaProjects, setQaProjects] = useState<
+    Array<{ id: string; name: string; prompt: string; updatedAt: string; endedAt: string | null }>
+  >([]);
+  const qaProjectSeededRef = useRef(false);
+  // QA previews seed a local project summary so the projects dialog has content.
+  useEffect(() => {
+    if (!qaMode || qaProjectSeededRef.current) return;
+    if (qaMode !== 'post' && qaMode !== 'post-empty' && qaMode !== 'post-loading') return;
+    qaProjectSeededRef.current = true;
+    setQaProjects([
+      {
+        id: 'qa-project-1',
+        name: 'Design review: pricing card hierarchy',
+        prompt: 'Design review: pricing card hierarchy',
+        updatedAt: new Date(Date.now() - 1000 * 60 * 12).toISOString(),
+        endedAt: new Date(Date.now() - 1000 * 60 * 12).toISOString(),
+      },
+    ]);
+  }, [qaMode]);
 
   // Mutable refs for speech, history, media
   const speakerRef = useRef<FreeVoiceSpeaker | null>(null);
@@ -500,6 +567,72 @@ function WorkspaceApp({
     });
   }, []);
 
+  const createSessionProject = useCallback(
+    async (input: {
+      language: LanguageCode;
+      focus: FocusId;
+      focusLabel: string;
+      cocreator: CoCreatorProjectState;
+    }): Promise<ProjectRecord | null> => {
+      const base = buildProject({
+        ownerId: projectsOwnerId ?? 'local',
+        kind: 'session',
+        name: input.cocreator.prompt.trim()
+          ? deriveProjectName(input.cocreator.prompt, input.focusLabel)
+          : input.focusLabel,
+        language: input.language,
+        session: { focus: input.focus, focusLabel: input.focusLabel },
+        cocreator: input.cocreator,
+      });
+      // A Co-Creator draft already open on this device becomes the session's
+      // project instead of leaving an orphan behind.
+      const draft = activeProjectRef.current;
+      if (draft && draft.kind === 'cocreator') {
+        try {
+          const promoted = await patchProject(draft.id, {
+            kind: 'session',
+            name: base.name,
+            endedAt: null,
+            status: 'active',
+            language: input.language,
+            session: { ...base.session, focus: input.focus, focusLabel: input.focusLabel },
+            cocreator: {
+              ...input.cocreator,
+              history:
+                input.cocreator.history.length > 0
+                  ? input.cocreator.history
+                  : draft.cocreator.history,
+            },
+          });
+          if (promoted) {
+            projectIdRef.current = promoted.id;
+            setActiveProject(promoted);
+            activeProjectRef.current = promoted;
+            void projects.refresh();
+            return promoted;
+          }
+        } catch {
+          // Fall through to a fresh project row.
+        }
+      }
+      const created = await createProjectRow({
+        ownerId: projectsOwnerId ?? 'local',
+        kind: 'session',
+        name: base.name,
+        id: base.id,
+        language: input.language,
+        session: base.session,
+        cocreator: base.cocreator,
+      });
+      projectIdRef.current = created?.id ?? base.id;
+      const next = created ?? base;
+      setActiveProject(next);
+      activeProjectRef.current = next;
+      return next;
+    },
+    [createProjectRow, projects, projectsOwnerId],
+  );
+
   const beginLiveSession = useCallback(
     async (withScreen: boolean) => {
       if (starting) return;
@@ -532,6 +665,7 @@ function WorkspaceApp({
 
         sessionStartMsRef.current = Date.now();
         chatHistoryRef.current = [];
+        transcriptRef.current = [];
         setElapsedSec(0);
         setMuted(false);
         mutedRef.current = false;
@@ -542,6 +676,26 @@ function WorkspaceApp({
         setRecapLoading(false);
         setRecapError(null);
         setPartnerCaption('');
+
+        // Every work session creates one project (projectId = UUID).
+        const sessionCocreator: CoCreatorProjectState = cocreatorStateRef.current ?? {
+          mode: 'image',
+          proactiveness: 'medium',
+          prompt: '',
+          promptTouched: false,
+          refinedPrompt: null,
+          belief: null,
+          clarifications: [],
+          activeQuestionIndex: 0,
+          advice: null,
+          history: [],
+        };
+        const newProject = await createSessionProject({
+          language: languageRef.current,
+          focus: focusRef.current,
+          focusLabel: focusLabelRef.current,
+          cocreator: sessionCocreator,
+        });
 
         if (isSpeechRecognitionSupported()) {
           recognizerRef.current?.start(languageRef.current);
@@ -565,7 +719,14 @@ function WorkspaceApp({
         }
       }
     },
-    [appendPartnerMessage, bindScreenTrackEnd, starting, teardownLiveMedia, transitionToStage],
+    [
+      appendPartnerMessage,
+      bindScreenTrackEnd,
+      createSessionProject,
+      starting,
+      teardownLiveMedia,
+      transitionToStage,
+    ],
   );
 
   // Elapsed session clock on Live stage
@@ -678,6 +839,43 @@ function WorkspaceApp({
     }
   }, []);
 
+  // Persist the current session into its project row (called when the session ends).
+  const persistProjectSession = useCallback(
+    async (patch: {
+      ended?: boolean;
+      takeaways?: string[];
+      pins?: PinnedFrame[];
+      sources?: GroundingSource[];
+      transcript?: TranscriptEntry[];
+      durationSec?: number;
+    }) => {
+      const id = projectIdRef.current;
+      if (!id) return;
+      try {
+        const row = activeProjectRef.current?.id === id ? activeProjectRef.current : null;
+        const next = await patchProject(id, {
+          ...(patch.ended ? { endedAt: new Date().toISOString(), status: 'ended' as const } : null),
+          session: {
+            ...(row ? { focus: row.session.focus, focusLabel: row.session.focusLabel } : null),
+            ...(patch.durationSec !== undefined ? { durationSec: patch.durationSec } : null),
+            ...(patch.takeaways ? { takeaways: patch.takeaways } : null),
+            ...(patch.pins ? { pins: toProjectPins(patch.pins) } : null),
+            ...(patch.sources ? { sources: patch.sources } : null),
+            ...(patch.transcript ? { transcript: patch.transcript } : null),
+          },
+          ...(cocreatorStateRef.current ? { cocreator: cocreatorStateRef.current } : null),
+        });
+        if (next) {
+          setActiveProject(next);
+          activeProjectRef.current = next;
+        }
+      } catch {
+        // Storage blocked: the session still ends normally.
+      }
+    },
+    [],
+  );
+
   const handleEndSession = useCallback(async () => {
     if (qaMode) {
       setTakeaways(QA_TAKEAWAYS);
@@ -691,10 +889,130 @@ function WorkspaceApp({
       transcript: getFullTranscript(captionStateRef.current),
     };
     lastRecapInputRef.current = recapInput;
+    transcriptRef.current = recapInput.transcript;
     teardownLiveMedia();
     transitionToStage('post');
+    // The project row records the ended session right away; the Co-Creator
+    // panel stays mounted below the recap so work can continue on the project.
+    void persistProjectSession({
+      ended: true,
+      durationSec: elapsedSecRef.current,
+      pins,
+      transcript: recapInput.transcript,
+    });
     await runRecapGeneration(recapInput);
-  }, [focus, qaMode, runRecapGeneration, teardownLiveMedia, transitionToStage]);
+  }, [
+    elapsedSecRef,
+    focus,
+    persistProjectSession,
+    pins,
+    qaMode,
+    runRecapGeneration,
+    teardownLiveMedia,
+    transitionToStage,
+  ]);
+
+  // Keep the bound project's recap fields updated as the recap arrives.
+  useEffect(() => {
+    if (stage !== 'post' || recapLoading) return;
+    if (qaMode) return;
+    void persistProjectSession({
+      takeaways,
+      durationSec: elapsedSecRef.current,
+      pins,
+      transcript: transcriptRef.current,
+    });
+  }, [elapsedSecRef, persistProjectSession, pins, qaMode, recapLoading, stage, takeaways]);
+
+  // Co-Creator working state flows into the project row (debounced).
+  const cocreatorSaveTimerRef = useRef<number>(0);
+  const handleProjectState = useCallback(
+    (state: CoCreatorProjectState) => {
+      cocreatorStateRef.current = state;
+      window.clearTimeout(cocreatorSaveTimerRef.current);
+      cocreatorSaveTimerRef.current = window.setTimeout(async () => {
+        const current = activeProjectRef.current;
+        const hasContent = state.promptTouched || state.history.length > 0;
+        if (current) {
+          try {
+            const next = await patchProject(current.id, {
+              cocreator: state,
+              ...(current.kind === 'cocreator'
+                ? { name: deriveProjectName(state.prompt, current.name) }
+                : null),
+            });
+            if (next) {
+              setActiveProject(next);
+              activeProjectRef.current = next;
+            }
+            setCocreatorRestore((prev) => (prev ? { key: prev.key, state } : prev));
+            void projects.refresh();
+          } catch {
+            // Ignore storage errors.
+          }
+          return;
+        }
+        if (!hasContent) return;
+        try {
+          const created = await createProjectRow({
+            ownerId: projectsOwnerId ?? 'local',
+            kind: 'cocreator',
+            name: deriveProjectName(state.prompt, 'Co-Creator'),
+            language: languageRef.current,
+            cocreator: state,
+          });
+          if (created) {
+            setActiveProject(created);
+            activeProjectRef.current = created;
+            projectIdRef.current = created.id;
+          }
+        } catch {
+          // Ignore storage errors.
+        }
+      }, 350);
+    },
+    [createProjectRow, projects, projectsOwnerId],
+  );
+
+  // Open a stored project: restore its recap into the post stage and hydrate
+  // the Co-Creator panel with its working state.
+  const handleOpenProject = useCallback(
+    async (id: string) => {
+      try {
+        const row = await getProject(id);
+        if (!row) return;
+        if (stage === 'live') teardownLiveMedia();
+        projectIdRef.current = row.id;
+        setActiveProject(row);
+        activeProjectRef.current = row;
+        // The opened project's own working state becomes the reference before
+        // anything can persist on its behalf.
+        cocreatorStateRef.current = row.cocreator;
+        setPins(row.session.pins as PinnedFrame[]);
+        setTakeaways(row.session.takeaways);
+        setRecapLoading(false);
+        setRecapError(null);
+        setElapsedSec(row.session.durationSec);
+        elapsedSecRef.current = row.session.durationSec;
+        transcriptRef.current = row.session.transcript;
+        setCocreatorRestore({
+          key: `${row.id}:${row.updatedAt}`,
+          state: row.cocreator,
+        });
+        if (stage !== 'post') transitionToStage('post');
+      } catch {
+        // Ignore storage errors.
+      }
+    },
+    [stage, teardownLiveMedia, transitionToStage],
+  );
+
+  // A brand-new session gets a fresh project id; the previous project stays listed.
+  const startFreshProjectId = useCallback(() => {
+    projectIdRef.current = createEphemeralProjectId();
+    setActiveProject(null);
+    activeProjectRef.current = null;
+  }, []);
 
   const handleRetryRecap = useCallback(() => {
     if (lastRecapInputRef.current) void runRecapGeneration(lastRecapInputRef.current);
@@ -708,8 +1026,9 @@ function WorkspaceApp({
     setStatusMessage(null);
     setRecapLoading(false);
     setRecapError(null);
+    startFreshProjectId();
     transitionToStage('setup');
-  }, [transitionToStage]);
+  }, [startFreshProjectId, transitionToStage]);
 
   const getPartnerVoiceLevel = useCallback(() => speakerRef.current?.getLevel() ?? 0, []);
   const getGeminiSpectrum = useCallback(() => speakerRef.current?.getSpectrum() ?? null, []);
@@ -727,6 +1046,42 @@ function WorkspaceApp({
   }, [speechInterim, speechListening]);
 
   const focusLabel = t.focusLabels[getFocusMode(focus).id] ?? getFocusMode(focus).label;
+  focusLabelRef.current = focusLabel;
+
+  const openProjectRef = useRef(handleOpenProject);
+  openProjectRef.current = handleOpenProject;
+
+  const panelProjects: ProjectsController = useMemo(() => {
+    if (!qaMode) return projects;
+    return {
+      ...projects,
+      projects: [
+        ...qaProjects.map((item) => ({
+          id: item.id,
+          ownerId: 'qa-owner',
+          kind: 'session' as const,
+          name: item.name,
+          createdAt: item.updatedAt,
+          updatedAt: item.updatedAt,
+          endedAt: item.endedAt,
+          status: item.endedAt ? ('ended' as const) : ('active' as const),
+          language,
+          mode: 'image' as const,
+          prompt: item.prompt,
+          pinCount: pins.length,
+          takeawayCount: takeaways.length,
+          historyCount: 0,
+        })),
+        ...projects.projects,
+      ],
+      openProject: async (id: string) => {
+        if (id.startsWith('qa-')) return null;
+        const row = await projects.openProject(id);
+        if (row) void openProjectRef.current(id);
+        return row;
+      },
+    } as ProjectsController;
+  }, [language, pins.length, projects, qaMode, qaProjects, takeaways.length]);
 
   return (
     <div className={`app-shell ${stage === 'live' ? 'app-shell--live' : 'app-shell--studio'}`}>
@@ -742,7 +1097,7 @@ function WorkspaceApp({
               <span className="live-meta">
                 <span className="live-meta-dot" aria-hidden="true" />
                 <span className="live-meta-text">{focusLabel}</span>
-                <span className="live-meta-clock">· {formatClock(elapsedSec)}</span>
+                <span className="live-meta-clock">{formatClock(elapsedSec)}</span>
               </span>
             </div>
           </div>
@@ -777,7 +1132,16 @@ function WorkspaceApp({
             onStartConversation={() => void beginLiveSession(false)}
             onShareScreenAndStart={() => void beginLiveSession(true)}
           />
-          <CoCreatorPanel language={language} />
+          <CoCreatorPanel
+            language={language}
+            projects={panelProjects}
+            projectId={activeProject?.id ?? null}
+            projectName={activeProject?.name ?? null}
+            restore={cocreatorRestore}
+            initialState={activeProject?.cocreator ?? null}
+            onProjectState={handleProjectState}
+            onOpenProject={(id) => void handleOpenProject(id)}
+          />
         </main>
       )}
 
@@ -842,6 +1206,13 @@ function WorkspaceApp({
               void sendUserMessage(msg);
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
+            projects={panelProjects}
+            projectId={activeProject?.id ?? null}
+            projectName={activeProject?.name ?? null}
+            restore={cocreatorRestore}
+            initialState={activeProject?.cocreator ?? null}
+            onProjectState={handleProjectState}
+            onOpenProject={(id) => void handleOpenProject(id)}
           />
         </div>
       )}
@@ -862,6 +1233,18 @@ function WorkspaceApp({
             onRetryRecap={handleRetryRecap}
             onNewSession={handleNewSession}
           />
+          <div className="cocreator-post-host">
+            <CoCreatorPanel
+              language={language}
+              projects={panelProjects}
+              projectId={activeProject?.id ?? null}
+              projectName={activeProject?.name ?? null}
+              restore={cocreatorRestore}
+              initialState={activeProject?.cocreator ?? null}
+              onProjectState={handleProjectState}
+              onOpenProject={(id) => void handleOpenProject(id)}
+            />
+          </div>
         </main>
       )}
     </div>

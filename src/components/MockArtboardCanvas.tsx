@@ -43,7 +43,7 @@ export function drawMockDesignCanvas(
 
   // Toolbar file title
   ctx.fillStyle = '#E5E7EB';
-  ctx.font = '600 14px Geist, sans-serif';
+  ctx.font = '600 14px Geologica, sans-serif';
   const docTitle =
     variant === 'pricing-card'
       ? 'Billing / Plan Cards v4'
@@ -69,19 +69,19 @@ export function drawMockDesignCanvas(
     } else {
       ctx.fillStyle = '#A1A1AA';
     }
-    ctx.font = '500 13px Geist, sans-serif';
+    ctx.font = '500 13px Geologica, sans-serif';
     ctx.fillText(item, 20, y);
   });
 
   // Right inspector properties
   ctx.fillStyle = '#D4D4D8';
-  ctx.font = '600 13px Geist, sans-serif';
+  ctx.font = '600 13px Geologica, sans-serif';
   ctx.fillText('Typography', w - 224, 80);
 
   const props =
     variant === 'pricing-card'
       ? [
-          ['Family', 'Geist'],
+          ['Family', 'Geologica'],
           ['Weight', '600 SemiBold'],
           ['Size', '28 / 36'],
           ['Spacing', '24px padding'],
@@ -97,10 +97,10 @@ export function drawMockDesignCanvas(
   props.forEach(([k, v], i) => {
     const y = 114 + i * 34;
     ctx.fillStyle = '#8E8E98';
-    ctx.font = '400 12px Geist, sans-serif';
+    ctx.font = '400 12px Geologica, sans-serif';
     ctx.fillText(k, w - 224, y);
     ctx.fillStyle = '#F4F4F5';
-    ctx.font = '500 13px Geist, sans-serif';
+    ctx.font = '500 13px Geologica, sans-serif';
     ctx.fillText(v, w - 140, y);
   });
 
@@ -131,17 +131,17 @@ export function drawMockDesignCanvas(
     ctx.stroke();
 
     ctx.fillStyle = '#0F172A';
-    ctx.font = '600 22px Geist, sans-serif';
+    ctx.font = '600 22px Geologica, sans-serif';
     ctx.fillText('Starter', leftX + 28, cardY + 52);
-    ctx.font = '600 40px Geist, sans-serif';
+    ctx.font = '600 40px Geologica, sans-serif';
     ctx.fillText('$19', leftX + 28, cardY + 110);
     ctx.fillStyle = '#64748B';
-    ctx.font = '400 15px Geist, sans-serif';
+    ctx.font = '400 15px Geologica, sans-serif';
     ctx.fillText('per seat / month', leftX + 108, cardY + 110);
 
     ['Up to 5 projects', 'Shared components', 'Version history (30 days)'].forEach((f, idx) => {
       ctx.fillStyle = '#334155';
-      ctx.font = '400 15px Geist, sans-serif';
+      ctx.font = '400 15px Geologica, sans-serif';
       ctx.fillText(`•  ${f}`, leftX + 28, cardY + 168 + idx * 34);
     });
 
@@ -150,7 +150,7 @@ export function drawMockDesignCanvas(
     ctx.roundRect(leftX + 28, cardY + cardH - 72, cardW - 56, 44, 8);
     ctx.stroke();
     ctx.fillStyle = '#0F172A';
-    ctx.font = '600 15px Geist, sans-serif';
+    ctx.font = '600 15px Geologica, sans-serif';
     ctx.fillText('Choose Starter', leftX + 28 + 64, cardY + cardH - 45);
 
     // Pro card (selected with Figma blue bounds)
@@ -167,17 +167,17 @@ export function drawMockDesignCanvas(
     ctx.strokeRect(rightX - 6, cardY - 6, cardW + 12, cardH + 12);
 
     ctx.fillStyle = '#0F172A';
-    ctx.font = '600 22px Geist, sans-serif';
+    ctx.font = '600 22px Geologica, sans-serif';
     ctx.fillText('Studio Pro', rightX + 28, cardY + 52);
-    ctx.font = '600 40px Geist, sans-serif';
+    ctx.font = '600 40px Geologica, sans-serif';
     ctx.fillText('$49', rightX + 28, cardY + 110);
     ctx.fillStyle = '#64748B';
-    ctx.font = '400 15px Geist, sans-serif';
+    ctx.font = '400 15px Geologica, sans-serif';
     ctx.fillText('per seat / month', rightX + 112, cardY + 110);
 
     ['Unlimited projects', 'Design tokens sync', 'Live review sessions'].forEach((f, idx) => {
       ctx.fillStyle = '#0F172A';
-      ctx.font = '400 15px Geist, sans-serif';
+      ctx.font = '400 15px Geologica, sans-serif';
       ctx.fillText(`•  ${f}`, rightX + 28, cardY + 168 + idx * 34);
     });
 
@@ -186,7 +186,7 @@ export function drawMockDesignCanvas(
     ctx.roundRect(rightX + 28, cardY + cardH - 72, cardW - 56, 44, 8);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '600 15px Geist, sans-serif';
+    ctx.font = '600 15px Geologica, sans-serif';
     ctx.fillText('Start Studio Pro', rightX + 28 + 56, cardY + cardH - 45);
   } else if (variant === 'type-scale') {
     const samples = [
@@ -198,10 +198,10 @@ export function drawMockDesignCanvas(
     let y = artY + 96;
     for (const s of samples) {
       ctx.fillStyle = '#64748B';
-      ctx.font = '500 13px Geist, sans-serif';
+      ctx.font = '500 13px Geologica, sans-serif';
       ctx.fillText(s.label, artX + 40, y - s.size + 10);
       ctx.fillStyle = '#0F172A';
-      ctx.font = `${s.weight} ${s.size}px Geist, sans-serif`;
+      ctx.font = `${s.weight} ${s.size}px Geologica, sans-serif`;
       ctx.fillText(s.text, artX + 150, y);
       y += s.size + 52;
     }
@@ -210,24 +210,24 @@ export function drawMockDesignCanvas(
     ctx.fillStyle = '#0F172A';
     ctx.fillRect(artX + 36, artY + 60, artW - 72, 68);
     ctx.fillStyle = '#FFFFFF';
-    ctx.font = '700 20px Geist, sans-serif';
+    ctx.font = '700 20px Geologica, sans-serif';
     ctx.fillText('Acme Studio', artX + 64, artY + 101);
     ctx.fillStyle = '#94A3B8';
-    ctx.font = '500 15px Geist, sans-serif';
+    ctx.font = '500 15px Geologica, sans-serif';
     ctx.fillText('Work    Pricing    Docs', artX + 250, artY + 100);
     ctx.fillStyle = '#F2D64B';
     ctx.beginPath();
     ctx.roundRect(artX + artW - 180, artY + 75, 118, 38, 8);
     ctx.fill();
     ctx.fillStyle = '#14200F';
-    ctx.font = '600 14px Geist, sans-serif';
+    ctx.font = '600 14px Geologica, sans-serif';
     ctx.fillText('Get started', artX + artW - 160, artY + 99);
 
     ctx.fillStyle = '#334155';
-    ctx.font = '600 26px Geist, sans-serif';
+    ctx.font = '600 26px Geologica, sans-serif';
     ctx.fillText('Spacing pass: 24px gap between nav items', artX + 40, artY + 210);
     ctx.fillStyle = '#64748B';
-    ctx.font = '400 16px Geist, sans-serif';
+    ctx.font = '400 16px Geologica, sans-serif';
     ctx.fillText('Compare contrast and alignment against the card grid below.', artX + 40, artY + 248);
   }
 }
