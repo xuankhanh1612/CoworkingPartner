@@ -70,7 +70,6 @@ const Inochi2DCanvas = React.lazy(() =>
   import('./Inochi2DCanvas.tsx').then((module) => ({ default: module.Inochi2DCanvas })),
 );
 
-const INOCHI_SOURCE_URL = 'https://github.com/Inochi2D/example-models';
 const WORKER_URL = '/mediapipe/tracking-worker.js';
 const MAX_AVATAR_BYTES = 128 * 1024 * 1024;
 
@@ -1226,14 +1225,6 @@ export function AvatarStudio({
         </div>
       )}
 
-      {(source.kind === 'aka' || source.kind === 'midori') && !isCompact && (
-        <p className="avatar-credit-line">
-          <span>{source.kind === 'aka' ? t.partnerCreditAka : t.partnerCreditMidori} </span>
-          <a href={INOCHI_SOURCE_URL} target="_blank" rel="noopener noreferrer">
-            Inochi2D
-          </a>
-        </p>
-      )}
     </div>
   );
 }
