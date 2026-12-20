@@ -40,7 +40,6 @@ export const LEAFBOY_MODEL_URL = `/vrm/LeafBoy.vrm?${MODEL_VERSION}`;
 export const MALE_MODEL_URL = `/vrm/HairSample_Male.vrm?${MODEL_VERSION}`;
 export const PARTNER_CLASSIC_URL = `/miko.mavatar?${MODEL_VERSION}`;
 
-const AKA_SOURCE_URL = 'https://github.com/Inochi2D/example-models';
 const MAX_AVATAR_BYTES = 128 * 1024 * 1024;
 
 export type PartnerAvatarSource =
@@ -549,14 +548,6 @@ export function PartnerAvatar({
         </p>
       )}
 
-      {(source.kind === 'aka' || source.kind === 'midori') && !isCompact && (
-        <p className="avatar-credit-line">
-          <span>{source.kind === 'aka' ? t.partnerCreditAka : t.partnerCreditMidori} </span>
-          <a href={AKA_SOURCE_URL} target="_blank" rel="noopener noreferrer">
-            Inochi2D
-          </a>
-        </p>
-      )}
     </div>
   );
 }

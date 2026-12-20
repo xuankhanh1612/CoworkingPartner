@@ -3203,23 +3203,6 @@ input {
   font-size: var(--fs-xs);
 }
 
-.avatar-credit-line {
-  margin: 0;
-  font-size: var(--fs-xs);
-  line-height: 1.45;
-  color: var(--text-muted);
-}
-
-.avatar-credit-line a {
-  color: var(--text-secondary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-.avatar-credit-line a:hover {
-  color: var(--accent);
-}
-
 .live-visual-row {
   width: 100%;
   display: flex;
