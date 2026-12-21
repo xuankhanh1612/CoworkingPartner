@@ -27,6 +27,10 @@
   --field: #627468;
   --grid: #0a140e;
   --grid-major: #0f1c14;
+  /* Old forest-green cutting-mat backdrop, kept behind the Vantage stage */
+  --page-bg: #0a2a1b;
+  --page-grid: rgba(255, 238, 204, 0.055);
+  --page-grid-major: rgba(255, 238, 204, 0.095);
 
   --text-primary: #ecf0e8;
   --text-secondary: #c6cdc4;
@@ -61,7 +65,8 @@
   --warn-wash: rgba(245, 174, 75, 0.1);
   --wash: rgba(236, 240, 232, 0.05);
   --wash-faint: rgba(236, 240, 232, 0.03);
-  --checker-line: rgba(236, 240, 232, 0.06);
+  --checker-line: rgba(255, 238, 204, 0.08);
+  --checker-bg: #0e2b1e;
   --mask-ink: #000;
 
   /* Point-cloud stops for the stage canvases */
@@ -163,7 +168,7 @@ html,
 body {
   margin: 0;
   padding: 0;
-  background-color: var(--bg);
+  background-color: var(--page-bg);
   color: var(--text-primary);
   font-family: var(--font-body);
   font-size: var(--fs-md);
@@ -252,7 +257,7 @@ input {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 1fr;
-  background-color: var(--bg);
+  background-color: var(--page-bg);
 }
 
 .app-shell--live {
@@ -272,8 +277,11 @@ input {
 }
 
 .app-header--scrolled {
-  background-color: var(--bg);
-  background-image: linear-gradient(to right, var(--grid-major) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-major) 1px, transparent 1px), linear-gradient(to right, var(--grid) 1px, transparent 1px), linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+  background-color: var(--page-bg);
+  background-image: linear-gradient(to right, var(--page-grid-major) 1px, transparent 1px), linear-gradient(to bottom, var(--page-grid-major) 1px, transparent 1px), linear-gradient(to right, var(--page-grid) 1px, transparent 1px), linear-gradient(to bottom, var(--page-grid) 1px, transparent 1px);
+  background-size: 70px 70px, 70px 70px, 14px 14px, 14px 14px;
+  background-position: -1px -1px;
+  background-attachment: fixed;
   border-bottom-color: var(--border);
 }
 
@@ -2799,8 +2807,8 @@ input {
 }
 
 .avatar-viewport--checker {
-  background-color: var(--surface);
-  background-image: linear-gradient(45deg, var(--border-subtle) 25%, transparent 25%), linear-gradient(-45deg, var(--border-subtle) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--border-subtle) 75%), linear-gradient(-45deg, transparent 75%, var(--border-subtle) 75%);
+  background-color: var(--checker-bg);
+  background-image: linear-gradient(45deg, var(--checker-line) 25%, transparent 25%), linear-gradient(-45deg, var(--checker-line) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--checker-line) 75%), linear-gradient(-45deg, transparent 75%, var(--checker-line) 75%);
   background-size: 20px 20px;
   background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
@@ -4785,12 +4793,16 @@ input {
    Vantage pass: corner ticks, flat hairline frames, lime only as a signal
    --------------------------------------------------------------------------- */
 
+/* The old deep forest-green cutting-mat checkerboard stays behind the
+   Vantage stage: green ground plus warm cream grid lines, restored so the
+   page keeps its original "caro" backdrop. */
 .app-shell {
+  background-color: var(--page-bg);
   background-image:
-    linear-gradient(to right, var(--grid-major) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid-major) 1px, transparent 1px),
-    linear-gradient(to right, var(--grid) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
+    linear-gradient(to right, var(--page-grid-major) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--page-grid-major) 1px, transparent 1px),
+    linear-gradient(to right, var(--page-grid) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--page-grid) 1px, transparent 1px);
   background-size: 70px 70px, 70px 70px, 14px 14px, 14px 14px;
   background-position: -1px -1px;
   background-attachment: fixed;
@@ -4802,7 +4814,7 @@ input {
 }
 
 .app-header--scrolled {
-  background-color: var(--bg);
+  background-color: var(--page-bg);
   border-bottom-color: var(--border-subtle);
 }
 
@@ -4928,7 +4940,7 @@ input {
 }
 
 .avatar-viewport--checker {
-  background-color: var(--surface);
+  background-color: var(--checker-bg);
 }
 
 .avatar-viewport--checker {
@@ -7152,5 +7164,14 @@ input {
   .wordmark-icon {
     width: 20px;
     height: 20px;
+  }
+}
+
+@media (max-width: 40rem) {
+  /* Phones: `background-attachment: fixed` is janky/ignored on mobile
+     browsers, so let the old green cutting-mat grid scroll with the page. */
+  .app-shell,
+  .app-header--scrolled {
+    background-attachment: scroll;
   }
 }
