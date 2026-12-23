@@ -64,7 +64,10 @@ export function createSaveQueue(save: () => Promise<void>, delayMs = 350): SaveQ
   };
 }
 
-export type LiveSessionSnapshot = Pick<ProjectSession, 'durationSec' | 'pins' | 'transcript'>;
+export type LiveSessionSnapshot = Pick<
+  ProjectSession,
+  'durationSec' | 'pins' | 'transcript' | 'markers'
+>;
 
 /** True when saving would store something new (the ticking clock alone does not count). */
 export function hasProjectChanges(
@@ -76,6 +79,7 @@ export function hasProjectChanges(
   if (!session) return false;
   return (
     row.session.pins.length !== session.pins.length ||
+    JSON.stringify(row.session.markers ?? []) !== JSON.stringify(session.markers ?? []) ||
     JSON.stringify(row.session.transcript) !== JSON.stringify(session.transcript)
   );
 }

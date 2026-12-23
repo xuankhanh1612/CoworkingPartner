@@ -49,6 +49,21 @@ export function stopMediaStream(stream: MediaStream | null): void {
   }
 }
 
+/**
+ * One small JPEG of the shared screen, or null unless `video` is showing that
+ * very stream live. This is the only way a frame reaches the AI, so the camera
+ * can never be sent.
+ */
+export function captureSharedScreen(
+  video: HTMLVideoElement | null,
+  screenStream: MediaStream | null,
+): { mimeType: string; data: string } | null {
+  if (!video || !screenStream || video.srcObject !== screenStream) return null;
+  if (screenStream.getVideoTracks()[0]?.readyState !== 'live') return null;
+  const frame = captureJpegFrame(video);
+  return frame ? { mimeType: 'image/jpeg', data: frame.base64 } : null;
+}
+
 let sharedCaptureCanvas: HTMLCanvasElement | null = null;
 
 export function captureJpegFrame(

@@ -26,6 +26,8 @@ import { CropMarks } from './CropMarks.tsx';
 import { CheckIcon, CloseIcon, CopyIcon, CoWorkingIcon, DownloadIcon, KeyIcon } from './Icons.tsx';
 import { LanguageToggle } from './LanguageToggle.tsx';
 import { TranscriptSection } from './TranscriptSection.tsx';
+import type { SessionMarker } from '../lib/sessionTimeline.ts';
+import { SessionTimeline } from './SessionTimeline.tsx';
 
 export interface PostStageProps {
   t: TranslationCatalog;
@@ -49,6 +51,7 @@ export interface PostStageProps {
   speakerNames: SpeakerNames;
   onTranscriptChange: (transcript: TranscriptEntry[]) => void;
   onSpeakerNamesChange: (names: SpeakerNames) => void;
+  markers: SessionMarker[];
 }
 
 export function PostStage({
@@ -72,6 +75,7 @@ export function PostStage({
   speakerNames,
   onTranscriptChange,
   onSpeakerNamesChange,
+  markers,
 }: PostStageProps) {
   const base = getTranslations(language);
   const defaultNames = { you: t.you, gemini: t.gemini };
@@ -218,6 +222,16 @@ export function PostStage({
             {t.recapBadge} {hasApiKey ? t.keyModalTitleConnected : FREE_AI_LABEL}
           </span>
         </div>
+
+        <SessionTimeline
+          language={language}
+          durationSec={durationSec}
+          transcript={transcript}
+          pins={pins}
+          markers={markers}
+        />
+
+        <div className="post-divider" />
 
         <div className="post-section">
           <h2 className="post-section-heading">{t.savedSnapshots}</h2>

@@ -1,0 +1,177 @@
+.timeline-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
+.timeline-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.timeline-chart {
+  --timeline-label: 88px;
+  --timeline-inset: 14px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background-color: var(--surface-well);
+}
+
+.timeline-lane {
+  display: grid;
+  grid-template-columns: var(--timeline-label) minmax(0, 1fr);
+  align-items: center;
+  height: 32px;
+}
+
+.timeline-lane-label {
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+.timeline-lane-track {
+  position: relative;
+  height: 100%;
+  margin-inline: var(--timeline-inset);
+}
+
+.timeline-lane-track::before {
+  content: '';
+  position: absolute;
+  inset: 50% calc(-1 * var(--timeline-inset)) auto;
+  height: 1px;
+  background-color: var(--border);
+}
+
+.timeline-point {
+  --point-color: var(--speaker-you);
+  position: absolute;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transform: translateX(-50%);
+}
+
+.timeline-point::before {
+  content: '';
+  width: 5px;
+  height: 16px;
+  border-radius: var(--radius-inner);
+  background-color: var(--point-color);
+}
+
+.timeline-lane--gemini .timeline-point {
+  --point-color: var(--speaker-gemini);
+}
+
+.timeline-lane--pin .timeline-point {
+  --point-color: var(--success);
+}
+
+.timeline-lane--pin .timeline-point::before {
+  width: 12px;
+  height: 12px;
+}
+
+.timeline-lane--marker .timeline-point {
+  --point-color: var(--warning);
+}
+
+.timeline-lane--marker .timeline-point::before {
+  width: 11px;
+  height: 11px;
+  transform: rotate(45deg);
+}
+
+.timeline-point:hover::before {
+  filter: brightness(1.2);
+}
+
+.timeline-point[aria-current='true'] {
+  z-index: 1;
+}
+
+.timeline-point[aria-current='true']::before {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+
+.timeline-point:focus-visible {
+  z-index: 2;
+}
+
+.timeline-scale {
+  display: flex;
+  justify-content: space-between;
+  padding-inline-start: var(--timeline-label);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.timeline-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.timeline-detail-text {
+  flex: 1 1 240px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+.timeline-detail-title,
+.timeline-detail-line {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.timeline-detail-title {
+  color: var(--text-primary);
+}
+
+.timeline-detail-line {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-secondary);
+}
+
+.timeline-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+@media (max-width: 480px) {
+  .timeline-chart {
+    --timeline-label: 64px;
+    padding-inline: var(--space-xs);
+  }
+}
+
+/* The transcript line a chosen point leads to, wherever it is rendered. */
+[data-timeline-flash] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  background-color: var(--accent-tint-strong);
+  transition: background-color 200ms;
+}

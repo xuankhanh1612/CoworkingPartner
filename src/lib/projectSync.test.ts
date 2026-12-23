@@ -54,6 +54,9 @@ test('change detection ignores the clock but sees chat, pins and edits', () => {
   assert.equal(hasProjectChanges(row, { ...row.cocreator, prompt: 'Poster 2' }, null), true);
   const transcript = [{ id: 1, speaker: 'you' as const, text: 'hi', timestampSec: 1 }];
   assert.equal(hasProjectChanges(row, row.cocreator, { ...session, transcript }), true);
+  const markers = [{ id: 'm', timestampSec: 5 }];
+  assert.equal(hasProjectChanges(row, row.cocreator, { ...session, markers: [] }), false);
+  assert.equal(hasProjectChanges(row, row.cocreator, { ...session, markers }), true);
   assert.equal(hasGeneratedName(row), true);
   assert.equal(hasGeneratedName({ ...row, name: 'Mine' }), false);
 });

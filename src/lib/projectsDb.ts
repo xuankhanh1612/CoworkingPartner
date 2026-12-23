@@ -28,6 +28,7 @@ import type {
   Proactiveness,
 } from './coCreator.ts';
 import type { Speaker, TranscriptEntry } from './captions.js';
+import type { SessionMarker } from './sessionTimeline.ts';
 
 export const PROJECTS_DB_NAME = 'coworking-partner';
 export const PROJECTS_DB_VERSION = 1;
@@ -96,6 +97,8 @@ export interface ProjectSession {
   takeaways: string[];
   transcript: TranscriptEntry[];
   speakerNames?: SpeakerNames;
+  /** Moments the user marked. Absent in projects saved before markers existed. */
+  markers?: SessionMarker[];
 }
 
 export interface ProjectRecord {
@@ -353,6 +356,7 @@ function emptySession(entry: Partial<ProjectSession> = {}): ProjectSession {
     takeaways: entry.takeaways ?? [],
     transcript: entry.transcript ?? [],
     ...(entry.speakerNames ? { speakerNames: entry.speakerNames } : null),
+    ...(entry.markers ? { markers: entry.markers } : null),
   };
 }
 

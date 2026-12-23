@@ -94,6 +94,10 @@ export interface LiveStageProps {
   onSwitchWindow: () => void;
   onPinFrame: () => string | null;
   onEnd: () => void;
+  /** Dock button that marks the current moment. */
+  markButton?: React.ReactNode;
+  /** Whether Miko sees the shared screen; shown while sharing. */
+  screenVision?: React.ReactNode;
 }
 
 export function LiveStage({
@@ -148,6 +152,8 @@ export function LiveStage({
   onSwitchWindow,
   onPinFrame,
   onEnd,
+  markButton,
+  screenVision,
 }: LiveStageProps) {
   const artboardBoxRef = useRef<HTMLDivElement | null>(null);
   const pinButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -215,7 +221,8 @@ export function LiveStage({
       ) {
         return;
       }
-      if (event.key === 'Escape') {
+      // Escape belongs to an open dialog (such as the API key one) first.
+      if (event.key === 'Escape' && !document.querySelector('[aria-modal="true"]')) {
         event.preventDefault();
         onEnd();
       }
@@ -473,6 +480,8 @@ export function LiveStage({
                 </div>
               )}
 
+              {hasScreen && screenVision}
+
               {statusMessage && (
                 <div className="inline-banner inline-banner--live" role="status">
                   <span>{statusMessage}</span>
@@ -582,6 +591,7 @@ export function LiveStage({
                       <span>{snapshotLabel}</span>
                     </button>
                   )}
+                  {markButton}
                   <button
                     type="button"
                     className={`dock-btn dock-btn--desktop ${inDocumentPip ? 'dock-btn--pressed' : ''}`}

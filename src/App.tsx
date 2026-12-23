@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   canShareScreen,
   captureJpegFrame,
+  captureSharedScreen,
   requestScreenStream,
   stopMediaStream,
 } from './audio/screenCapture.ts';
@@ -27,8 +28,10 @@ import { CoWorkingIcon } from './components/Icons.tsx';
 import { LanguageToggle } from './components/LanguageToggle.tsx';
 import { LiveStage } from './components/LiveStage.tsx';
 import type { PartnerAvatarSource } from './components/PartnerAvatar.tsx';
+import { MarkMomentButton } from './components/MarkMomentButton.tsx';
 import { PipHud } from './components/PipHud.tsx';
 import { PostStage } from './components/PostStage.tsx';
+import { ScreenVisionStatus } from './components/ScreenVisionStatus.tsx';
 import { SetupStage } from './components/SetupStage.tsx';
 import { getTranslationCatalog } from './lib/avatarI18n.ts';
 import {
@@ -72,6 +75,10 @@ import {
   type SpeakerNames,
 } from './lib/projectsDb.ts';
 import { createSaveQueue, hasGeneratedName, hasProjectChanges } from './lib/projectSync.ts';
+import { canSendScreen, loadSendScreen, saveSendScreen } from './lib/screenVision.ts';
+import { getScreenVisionStrings } from './lib/screenVisionI18n.ts';
+import { createMarker, readMarkers, type SessionMarker } from './lib/sessionTimeline.ts';
+import { getUserApiKey } from './lib/userApiKey.ts';
 import { useProjects } from './hooks/useProjects.ts';
 import { useUserApiKey } from './hooks/useUserApiKey.ts';
 import { formatClock, type PinnedFrame } from './lib/recapMarkdown.js';
@@ -313,6 +320,14 @@ function WorkspaceApp({
   });
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
+  const [markers, setMarkers] = useState<SessionMarker[]>([]);
+  const markersRef = useRef(markers);
+  markersRef.current = markers;
+  // Whether each message may carry an image of the shared screen to Google.
+  const [sendScreenEnabled, setSendScreenEnabled] = useState(loadSendScreen);
+  const sendScreenRef = useRef(sendScreenEnabled);
+  sendScreenRef.current = sendScreenEnabled;
+  const [screenAttached, setScreenAttached] = useState(false);
   const [takeaways, setTakeaways] = useState<string[]>(() =>
     qaMode === 'post' ? QA_TAKEAWAYS : [],
   );
@@ -468,6 +483,16 @@ function WorkspaceApp({
       ];
       mirrorChatTurn('user', text);
 
+      // The frame lives only in this request: it is never stored in the project.
+      const maySendScreen = canSendScreen({
+        hasKey: Boolean(getUserApiKey()),
+        hasScreen: hasScreenRef.current,
+        enabled: sendScreenRef.current,
+      });
+      const screenshot = maySendScreen
+        ? captureSharedScreen(videoRef.current, screenStreamRef.current)
+        : null;
+      setScreenAttached(Boolean(screenshot));
       setPartnerThinking(true);
       try {
         // Miko reads the same brief, clarifications and advice as the
@@ -488,8 +513,12 @@ function WorkspaceApp({
           input: text,
           language: languageRef.current,
           signal: controller.signal,
+          ...(screenshot ? { screenshot } : null),
         });
         if (!mountedRef.current || chatAbortRef.current !== controller) return;
+        if (maySendScreen && !(screenshot && reply.engine === 'gemini-key')) {
+          setStatusMessage(getScreenVisionStrings(languageRef.current).replyWithoutScreen);
+        }
         appendPartnerMessage(reply.text, reply.expression);
       } catch (err) {
         if (!mountedRef.current || controller.signal.aborted) return;
@@ -748,6 +777,7 @@ function WorkspaceApp({
         setActiveSpeaker('quiet');
         setCaptionState(createCaptionState());
         setPins([]);
+        setMarkers([]);
         setTakeaways([]);
         setSessionTranscript([]);
         setSpeakerNames({});
@@ -820,12 +850,22 @@ function WorkspaceApp({
     ],
   );
 
+  // Same clock as the transcript timestamps, right even when a background tab
+  // throttles timers (usual while another window is being shared).
+  const readSessionSec = useCallback(
+    () =>
+      qaMode
+        ? elapsedSecRef.current
+        : Math.max(0, Math.floor((Date.now() - sessionStartMsRef.current) / 1000)),
+    [qaMode],
+  );
+
   // Elapsed session clock on Live stage
   useEffect(() => {
     if (stage !== 'live' || qaMode) return;
-    const id = window.setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
+    const id = window.setInterval(() => setElapsedSec(readSessionSec()), 1000);
     return () => window.clearInterval(id);
-  }, [stage, qaMode]);
+  }, [stage, qaMode, readSessionSec]);
 
   // Subtle crop-mark heartbeat while sharing screen
   useEffect(() => {
@@ -892,12 +932,23 @@ function WorkspaceApp({
     const nextPin: PinnedFrame = {
       id: `pin-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       imageUrl: dataUrl,
-      timestampSec: elapsedSecRef.current,
+      timestampSec: readSessionSec(),
       captions: getRecentCaptionPair(captionStateRef.current),
     };
     setPins((prev) => [...prev, nextPin]);
     return dataUrl;
-  }, [qaMode]);
+  }, [qaMode, readSessionSec]);
+
+  const handleMarkMoment = useCallback((): number => {
+    const marker = createMarker(readSessionSec());
+    setMarkers((prev) => [...prev, marker]);
+    return marker.timestampSec;
+  }, [readSessionSec]);
+
+  const handleSendScreenChange = useCallback((enabled: boolean) => {
+    setSendScreenEnabled(enabled);
+    saveSendScreen(enabled);
+  }, []);
 
   // Write the end of a session (or its recap) into that session's own project,
   // which may no longer be the one on screen. Runs inside the save queue.
@@ -910,6 +961,7 @@ function WorkspaceApp({
         pins?: PinnedFrame[];
         transcript?: TranscriptEntry[];
         speakerNames?: SpeakerNames;
+        markers?: SessionMarker[];
         durationSec?: number;
       },
     ) => {
@@ -922,6 +974,7 @@ function WorkspaceApp({
             ...(patch.pins ? { pins: toProjectPins(patch.pins) } : null),
             ...(patch.transcript ? { transcript: patch.transcript } : null),
             ...(patch.speakerNames ? { speakerNames: patch.speakerNames } : null),
+            ...(patch.markers ? { markers: patch.markers } : null),
           },
         });
         if (next && activeProjectRef.current?.id === id) {
@@ -987,7 +1040,9 @@ function WorkspaceApp({
     }
     const transcript = getFullTranscript(captionStateRef.current);
     const endedPins = pinsRef.current;
-    const durationSec = elapsedSecRef.current;
+    const endedMarkers = markersRef.current;
+    const durationSec = readSessionSec();
+    setElapsedSec(durationSec);
     teardownLiveMedia();
     setTakeaways([]);
     setSessionTranscript(transcript);
@@ -1001,13 +1056,20 @@ function WorkspaceApp({
     const projectId = await saveQueue.run(async () => {
       const id = projectIdRef.current;
       liveProjectIdRef.current = null;
-      await persistProjectSession(id, { ended: true, durationSec, pins: endedPins, transcript });
+      await persistProjectSession(id, {
+        ended: true,
+        durationSec,
+        pins: endedPins,
+        transcript,
+        markers: endedMarkers,
+      });
       return id;
     });
     await runRecapGeneration({ projectId, focus: focusRef.current, transcript });
   }, [
     persistProjectSession,
     qaMode,
+    readSessionSec,
     runRecapGeneration,
     saveQueue,
     teardownLiveMedia,
@@ -1028,6 +1090,7 @@ function WorkspaceApp({
           durationSec: elapsedSecRef.current,
           pins: toProjectPins(pinsRef.current),
           transcript: getFullTranscript(captionStateRef.current),
+          markers: markersRef.current,
         }
       : null;
     try {
@@ -1083,7 +1146,7 @@ function WorkspaceApp({
   useEffect(() => {
     if (stage !== 'live' || qaMode) return;
     saveQueue.schedule();
-  }, [captionState, pins, qaMode, saveQueue, stage]);
+  }, [captionState, markers, pins, qaMode, saveQueue, stage]);
 
   // Closing or hiding the tab must not drop the last edits.
   useEffect(() => {
@@ -1127,6 +1190,7 @@ function WorkspaceApp({
           text: turn.text,
         }));
         setPins(row.session.pins as PinnedFrame[]);
+        setMarkers(readMarkers(row.session.markers));
         setTakeaways(row.session.takeaways);
         setSessionTranscript(row.session.transcript ?? []);
         setSpeakerNames(row.session.speakerNames ?? {});
@@ -1367,6 +1431,17 @@ function WorkspaceApp({
             onShareScreenAndStart={() => void beginLiveSession(true)}
             hasApiKey={hasApiKey}
             onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
+            screenVision={
+              <ScreenVisionStatus
+                language={language}
+                variant="setup"
+                hasApiKey={hasApiKey}
+                enabled={sendScreenEnabled}
+                canShare={screenShareSupported}
+                onEnabledChange={handleSendScreenChange}
+                onAddKey={() => setApiKeyModalOpen(true)}
+              />
+            }
           />
         </main>
       )}
@@ -1422,6 +1497,20 @@ function WorkspaceApp({
           onSwitchWindow={() => void handleSwitchWindow()}
           onPinFrame={handlePinFrame}
           onEnd={() => void handleEndSession()}
+          markButton={
+            <MarkMomentButton language={language} count={markers.length} onMark={handleMarkMoment} />
+          }
+          screenVision={
+            <ScreenVisionStatus
+              language={language}
+              variant="live"
+              hasApiKey={hasApiKey}
+              enabled={sendScreenEnabled}
+              sending={partnerThinking && screenAttached}
+              onEnabledChange={handleSendScreenChange}
+              onAddKey={() => setApiKeyModalOpen(true)}
+            />
+          }
         />
       )}
 
@@ -1448,6 +1537,7 @@ function WorkspaceApp({
             onSpeakerNamesChange={handleSpeakerNamesChange}
             hasApiKey={hasApiKey}
             onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
+            markers={markers}
           />
         </main>
       )}

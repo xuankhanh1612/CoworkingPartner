@@ -42,6 +42,8 @@ export interface SetupStageProps {
   onShareScreenAndStart: () => void;
   hasApiKey: boolean;
   onOpenApiKeyModal: () => void;
+  /** Explains what "Share screen" really does, right beneath the button. */
+  screenVision: React.ReactNode;
 }
 
 export function SetupStage({
@@ -71,6 +73,7 @@ export function SetupStage({
   onShareScreenAndStart,
   hasApiKey,
   onOpenApiKeyModal,
+  screenVision,
 }: SetupStageProps) {
   const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -240,11 +243,7 @@ export function SetupStage({
             )}
           </div>
 
-          {/* CTA explainer: spells out what "Share screen" gets you, right
-              beneath the button it describes */}
-          <p className="setup-subtitle setup-cta-note">
-            {t.subtitleLine1} {t.subtitleLine2}
-          </p>
+          {screenVision}
         </div>
       </div>
     </section>
