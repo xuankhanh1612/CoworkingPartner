@@ -53,6 +53,7 @@ import {
   generateFreeRecap,
   type FreeAiTurn,
 } from './lib/freeAi.ts';
+import { removePartnerEcho } from './lib/echoGuard.ts';
 import {
   FreeSpeechRecognizer,
   FreeVoiceSpeaker,
@@ -505,16 +506,22 @@ function WorkspaceApp({
 
   // Initialize free Web Speech STT recognizer once
   useEffect(() => {
+    // With speakers on, the microphone also hears Miko: drop those words so
+    // Miko never answers itself and the project below keeps only the user's.
+    const withoutEcho = (heard: string, heardFrom: number) =>
+      removePartnerEcho(heard, heardFrom, speakerRef.current?.getRecentLines() ?? []);
     const recognizer = new FreeSpeechRecognizer({
-      onInterim: (text) => {
+      onInterim: (heard, heardFrom) => {
         if (!mountedRef.current) return;
+        const text = withoutEcho(heard, heardFrom);
         setSpeechInterim(text);
         if (text) setActiveSpeaker('you');
       },
-      onFinal: (text) => {
+      onFinal: (heard, heardFrom) => {
         if (!mountedRef.current) return;
         setSpeechInterim('');
-        if (!mutedRef.current) {
+        const text = withoutEcho(heard, heardFrom);
+        if (text && !mutedRef.current) {
           void sendUserMessageRef.current(text);
         }
       },

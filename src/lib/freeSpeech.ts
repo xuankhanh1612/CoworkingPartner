@@ -4,6 +4,7 @@
  */
 // Free browser Web Speech TTS + STT + syllable lip-sync envelope supporting all 24 languages.
 
+import type { SpokenLine } from './echoGuard.ts';
 import { normalizeLanguage, type LanguageCode } from './languages.js';
 
 export const SPEECH_LANG: Record<LanguageCode, string> = {
@@ -115,6 +116,7 @@ export class FreeVoiceSpeaker {
   private volume = 1;
   private rate = 1.05;
   private spectrum = new Uint8Array(64);
+  private recentLines: SpokenLine[] = [];
   private onStateChange?: (speaking: boolean) => void;
 
   constructor(onStateChange?: (speaking: boolean) => void) {
@@ -135,6 +137,16 @@ export class FreeVoiceSpeaker {
 
   public isSpeaking(): boolean {
     return this.active;
+  }
+
+  /** The latest spoken lines, used to recognise them when the microphone hears them. */
+  public getRecentLines(): readonly SpokenLine[] {
+    return this.recentLines;
+  }
+
+  private endLine(): void {
+    const line = this.recentLines.at(-1);
+    if (line && line.endedAt === Infinity) line.endedAt = performance.now();
   }
 
   /** Returns normalized lip-sync level (0..1) driven by a synthetic syllable envelope. */
@@ -167,6 +179,7 @@ export class FreeVoiceSpeaker {
   public stop(): void {
     this.seq += 1;
     this.active = false;
+    this.endLine();
     this.spectrum.fill(0);
     this.onStateChange?.(false);
     if (isWebSpeechTtsAvailable()) {
@@ -198,6 +211,10 @@ export class FreeVoiceSpeaker {
 
     this.active = true;
     this.startedAt = performance.now();
+    this.recentLines = [
+      ...this.recentLines.slice(-2),
+      { text: spoken, startedAt: this.startedAt, endedAt: Infinity },
+    ];
     this.onStateChange?.(true);
 
     const maxMs = Math.max(3500, Math.min(35000, 3500 + spoken.length * 260));
@@ -241,6 +258,7 @@ export class FreeVoiceSpeaker {
       window.clearTimeout(timer);
       if (mySeq === this.seq) {
         this.active = false;
+        this.endLine();
         this.spectrum.fill(0);
         this.onStateChange?.(false);
       }
@@ -295,13 +313,15 @@ export class FreeSpeechRecognizer {
   private wantListening = false;
   private lang: LanguageCode = 'vi';
   private restartTimer = 0;
-  private onInterim: (text: string) => void;
-  private onFinal: (text: string) => void;
+  /** When the phrase being recognised was first heard; 0 between phrases. */
+  private phraseStartedAt = 0;
+  private onInterim: (text: string, heardFrom: number) => void;
+  private onFinal: (text: string, heardFrom: number) => void;
   private onState: (listening: boolean, error?: string) => void;
 
   constructor(callbacks: {
-    onInterim: (text: string) => void;
-    onFinal: (text: string) => void;
+    onInterim: (text: string, heardFrom: number) => void;
+    onFinal: (text: string, heardFrom: number) => void;
     onState: (listening: boolean, error?: string) => void;
   }) {
     this.onInterim = callbacks.onInterim;
@@ -354,10 +374,14 @@ export class FreeSpeechRecognizer {
           interim += phrase;
         }
       }
-      if (interim.trim()) this.onInterim(interim.trim());
+      if (!interim.trim() && !finalText.trim()) return;
+      const heardFrom = this.phraseStartedAt || performance.now();
+      this.phraseStartedAt = heardFrom;
+      if (interim.trim()) this.onInterim(interim.trim(), heardFrom);
       if (finalText.trim()) {
-        this.onInterim('');
-        this.onFinal(finalText.trim());
+        this.phraseStartedAt = interim.trim() ? performance.now() : 0;
+        this.onInterim('', heardFrom);
+        this.onFinal(finalText.trim(), heardFrom);
       }
     };
 
@@ -377,7 +401,7 @@ export class FreeSpeechRecognizer {
 
     rec.onend = () => {
       // Words that never became final are gone; do not leave them on screen.
-      this.onInterim('');
+      this.onInterim('', 0);
       if (!this.wantListening) {
         this.onState(false);
         return;
@@ -400,6 +424,7 @@ export class FreeSpeechRecognizer {
   private teardownInstance(): void {
     const rec = this.recognition;
     this.recognition = null;
+    this.phraseStartedAt = 0;
     if (!rec) return;
     rec.onresult = null;
     rec.onerror = null;
@@ -415,7 +440,7 @@ export class FreeSpeechRecognizer {
     this.wantListening = false;
     window.clearTimeout(this.restartTimer);
     this.teardownInstance();
-    this.onInterim('');
+    this.onInterim('', 0);
     this.onState(false);
   }
 }
