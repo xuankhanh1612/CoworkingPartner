@@ -149,6 +149,20 @@ test('emoji and stage directions never reach voice, captions or storage', () => 
   assert.equal(stripEcho('bạn thử hỏi phụ huynh trước nhé', spoken), '');
 });
 
+test('a marked block with several lines survives until the reply is shown', () => {
+  const block = '[[BRIEF]]Cổng game giáo dục\nNgười dùng: học sinh tiểu học\n- Thu phí theo tháng[[/BRIEF]]';
+  assert.equal(parseEmotionTaggedReply(`[happy] Mình đề xuất thế này 😊 ${block}`).text, `Mình đề xuất thế này ${block}`);
+});
+
+test('a very long system prompt moves the conversation to a request body', async () => {
+  await withFetch(() => new Response('[happy] Ừ'), async (calls) => {
+    await freeAiChatReply({ system: LONG.repeat(9), history: HISTORY, input: NEWEST, language: 'vi' });
+    assert.equal(calls[0].method, 'POST');
+    const content = JSON.parse(calls[0].body).messages[1].content;
+    assert.ok(content.includes(NEWEST) && content.includes('lượt-0 '));
+  });
+});
+
 test('hearing: missing confidence is unknown, poor hearing is checked but not repeatedly', () => {
   assert.equal(readConfidence(0), undefined);
   assert.equal(readConfidence(undefined), undefined);

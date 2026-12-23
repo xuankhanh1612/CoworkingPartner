@@ -20,7 +20,7 @@ import {
   MAX_NANO_PROMPT_CHARS,
   urlLength,
 } from './promptBudget.ts';
-import { toSpokenText } from './spokenText.ts';
+import { stripEmoji, toSpokenText } from './spokenText.ts';
 import type { FocusId } from './voices.js';
 
 export const FREE_AI_ENDPOINT = 'https://text.pollinations.ai';
@@ -92,7 +92,7 @@ export function parseEmotionTaggedReply(raw: string): {
   );
   const emotion = (match?.[1]?.toLowerCase() as PartnerEmotion) || 'neutral';
   return {
-    text: toSpokenText(cleaned),
+    text: stripEmoji(match ? cleaned.slice(match[0].length) : cleaned),
     emotion,
     expression: EMOTION_TO_EXPRESSION[emotion],
   };
@@ -286,10 +286,14 @@ export async function freeAiComplete(
   return text;
 }
 
-/** What is left of the URL for the prompt, URL encoded. */
+/** With less room than this, a request body carries the conversation better. */
+const MIN_PROMPT_ROOM = 1_500;
+
+/** What is left of the URL for the prompt, URL encoded; 0 when it is too little. */
 function freeAiPromptRoom(system: string): number {
   const fixed = `${FREE_AI_ENDPOINT}/?model=${FREE_AI_MODEL}&system=`.length;
-  return Math.max(1_500, MAX_FREE_AI_URL - fixed - urlLength(system));
+  const room = MAX_FREE_AI_URL - fixed - urlLength(system);
+  return room >= MIN_PROMPT_ROOM ? room : 0;
 }
 
 async function freeAiPollinationsComplete(
@@ -316,7 +320,7 @@ async function freeAiPollinationsComplete(
   }
 
   const url =
-    `${FREE_AI_ENDPOINT}/${encodeForUrl(clipMiddle(singleLinePrompt, room, urlLength))}` +
+    `${FREE_AI_ENDPOINT}/${encodeForUrl(clipMiddle(singleLinePrompt, room || MIN_PROMPT_ROOM, urlLength))}` +
     `?model=${FREE_AI_MODEL}&system=${encodeForUrl(system)}`;
   const res = await fetch(url, {
     method: 'GET',
@@ -443,7 +447,7 @@ export async function freeAiChatReply(params: {
 function readReply(raw: string): ReturnType<typeof parseEmotionTaggedReply> {
   const parsed = parseEmotionTaggedReply(raw);
   // An answer made only of emoji leaves nothing to say.
-  if (!parsed.text) throw new Error('free AI returned nothing');
+  if (!toSpokenText(parsed.text)) throw new Error('free AI returned nothing');
   return parsed;
 }
 

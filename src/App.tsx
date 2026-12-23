@@ -67,6 +67,7 @@ import {
   judgeHearing,
 } from './lib/hearing.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './lib/languages.js';
+import { toSpokenText } from './lib/spokenText.ts';
 import {
   createUtteranceAssembler,
   type Utterance,
@@ -421,7 +422,10 @@ function WorkspaceApp({
   }, []);
 
   const appendPartnerMessage = useCallback(
-    (text: string, expression: LiveExpression) => {
+    (reply: string, expression: LiveExpression) => {
+      // Shown, stored, spoken and compared with the microphone: one same text.
+      const text = toSpokenText(reply);
+      if (!text) return;
       setPartnerExpression(expression);
       setPartnerCaption(text);
       setActiveSpeaker('gemini');
