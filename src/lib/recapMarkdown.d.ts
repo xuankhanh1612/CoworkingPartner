@@ -27,4 +27,5 @@ export function buildRecapMarkdown(params: {
   sources: GroundingSource[];
   pins: PinnedFrame[];
   language?: string;
+  speakerNames?: { you?: string; gemini?: string };
 }): string;

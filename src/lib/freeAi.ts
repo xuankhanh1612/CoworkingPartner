@@ -12,6 +12,8 @@ import { generateGeminiText, GeminiRestError } from './geminiRest.ts';
 import { getUserApiKey } from './userApiKey.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './languages.js';
 import type { FocusId } from './voices.js';
+import type { SpeakerNames } from './projectsDb.ts';
+import { fitLines, pickEvenly, recapWholeSession, splitLongLine } from './recapParts.ts';
 
 export const FREE_AI_ENDPOINT = 'https://text.pollinations.ai';
 export const FREE_AI_MODEL = 'openai-fast';
@@ -440,65 +442,81 @@ function buildLocalFallbackTakeaways(
         : code === 'vi'
           ? 'Chủ đề đã trao đổi'
           : 'Topics discussed';
-    items.push(`${label}: ${userLines.slice(0, 3).join(' · ')}`);
+    items.push(`${label}: ${pickEvenly(userLines, 3).join(' · ')}`);
   }
 
-  const latestSuggestions = partnerLines.slice(-3);
-  for (const s of latestSuggestions) {
+  // Spread over the session, so a long one is not reduced to its last minutes.
+  for (const s of pickEvenly(partnerLines, 3)) {
     if (items.length >= 5) break;
     items.push(s.length > 180 ? `${s.slice(0, 177)}…` : s);
   }
   return items;
 }
 
+/** Room left for the transcript under each engine's own prompt limit. */
+const FREE_RECAP_CHARS = 1600;
+const KEY_RECAP_CHARS = 7500;
+
 export async function generateFreeRecap(params: {
   focus: FocusId;
   language: LanguageCode;
   transcript: TranscriptEntry[];
+  speakerNames?: SpeakerNames;
   signal?: AbortSignal;
 }): Promise<string[]> {
-  const { focus, language, transcript, signal } = params;
+  const { focus, language, transcript, speakerNames, signal } = params;
   if (transcript.length === 0) return [];
 
   const code = normalizeLanguage(language);
   const lang = getLanguageInfo(code);
+  const lines = transcript.flatMap((entry) =>
+    splitLongLine(
+      entry.speaker === 'you' ? speakerNames?.you || 'User' : speakerNames?.gemini || 'Miko',
+      entry.text,
+    ),
+  );
 
-  const compact = transcript
-    .slice(-16)
-    .map((t) => `${t.speaker === 'you' ? 'User' : 'Miko'}: ${t.text.trim()}`)
-    .join(' | ')
-    .slice(0, 1600);
-
-  const system =
+  const finalSystem =
     code === 'ja'
-      ? `コワーキングのまとめ役です(${focus})。会話から重要なポイントを3〜5個の短い文にまとめ、改行(|)で区切って出力してください。記号は使わないでください。`
+      ? `コワーキングのまとめ役です(${focus})。会話から重要なポイントを3〜5個の短い文にまとめ、改行(|)で区切って出力してください。記号は使わないでください。(1/4)のような番号は会話の順番で、最初から最後まで偏りなく含めてください。`
       : code === 'vi'
-        ? `Bạn tóm tắt phiên làm việc (${focus}). Xuất ra 3 đến 5 ý chính ngắn gọn bằng tiếng Việt, phân tách bằng dấu " | ". Không dùng markdown hay dấu đầu dòng.`
-        : `You summarize co-working sessions (${focus}) in ${lang.englishName} (${lang.nativeName}). Output 3 to 5 concise key takeaways separated by " | ". No bullets or markdown.`;
+        ? `Bạn tóm tắt phiên làm việc (${focus}). Xuất ra 3 đến 5 ý chính ngắn gọn bằng tiếng Việt, phân tách bằng dấu " | ". Không dùng markdown hay dấu đầu dòng. Số như (1/4) là thứ tự các phần của phiên; hãy lấy ý đều từ đầu đến cuối và không ghi lại số đó.`
+        : `You summarize co-working sessions (${focus}) in ${lang.englishName} (${lang.nativeName}). Output 3 to 5 concise key takeaways separated by " | ". No bullets or markdown. Numbers like (1/4) give the order of the session parts: cover them from start to end and do not repeat the numbers.`;
+  const partSystem =
+    code === 'ja'
+      ? `長い会話の一部です(${focus})。この部分の重要な点を2〜3個の短い文にまとめ、" | "で区切って出力してください。記号は使わないでください。`
+      : code === 'vi'
+        ? `Đây là một phần của phiên làm việc dài (${focus}). Ghi lại 2 đến 3 ý quan trọng của phần này bằng tiếng Việt, mỗi ý một câu ngắn, phân tách bằng dấu " | ". Không dùng markdown.`
+        : `This is one part of a long co-working session (${focus}). Write its 2 to 3 most important points in ${lang.englishName} (${lang.nativeName}), one short sentence each, separated by " | ". No markdown.`;
 
-  const apiKey = getUserApiKey();
+  let apiKey = getUserApiKey();
   try {
-    let raw = '';
-    if (apiKey) {
-      try {
-        raw = await generateGeminiText({ apiKey, prompt: compact, system, signal });
-      } catch (err) {
-        if (signal?.aborted) throw err;
-        raw = await freeAiComplete(system, compact, signal);
+    const useNano = !apiKey && (await isGeminiNanoReady());
+    const ask = async (system: string, input: string[]): Promise<string> => {
+      if (apiKey) {
+        try {
+          const prompt = fitLines(input, KEY_RECAP_CHARS);
+          return await generateGeminiText({ apiKey, prompt, system, signal });
+        } catch (err) {
+          if (signal?.aborted) throw err;
+          // Do not spend a failing key call on every remaining part.
+          apiKey = '';
+        }
       }
-    } else if (await isGeminiNanoReady()) {
-      raw = await completeWithGeminiNano(system, compact, code);
-    } else {
-      raw = await freeAiComplete(system, compact, signal);
-    }
-
-    const bullets = raw
-      .split(/\s*\|\s*|\r?\n+/)
-      .map((line) => line.replace(/^[-*•\d.)\s]+/, '').trim())
-      .filter((line) => line.length >= 4 && !line.startsWith('http'))
-      .slice(0, 5);
-
-    if (bullets.length > 0) return bullets;
+      const prompt = fitLines(input, FREE_RECAP_CHARS);
+      return useNano
+        ? completeWithGeminiNano(system, prompt, code)
+        : freeAiComplete(system, prompt, signal);
+    };
+    const items = await recapWholeSession({
+      lines,
+      partChars: apiKey ? KEY_RECAP_CHARS : FREE_RECAP_CHARS,
+      finalSystem,
+      partSystem,
+      ask,
+      signal,
+    });
+    if (items) return items;
   } catch {
     // Fall through to deterministic transcript summary so recap never fails.
   }

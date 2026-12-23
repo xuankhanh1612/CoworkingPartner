@@ -1,0 +1,212 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+// Recap of a whole session, however long: the transcript is cut into a few
+// consecutive parts, each part is summarized, then the notes are combined.
+// Keyless AI is rate limited, so the number of calls and the total time are
+// capped, and any part the AI could not read is covered by on-device notes.
+
+export const RECAP_MAX_PARTS = 4;
+export const RECAP_MAX_ITEMS = 5;
+export const RECAP_DEADLINE_MS = 90_000;
+/** Longest rate-limit wait worth sitting through; happens at most once. */
+export const RECAP_MAX_WAIT_SEC = 35;
+
+const SEPARATOR = ' | ';
+const MIN_LINE_CHARS = 40;
+const LONG_LINE_CHARS = 500;
+
+function shorten(text: string, max: number): string {
+  if (text.length <= max) return text;
+  // Keep both ends: conclusions tend to come last.
+  const tail = Math.floor((max - 3) * 0.4);
+  return `${text.slice(0, max - 3 - tail).trimEnd()} … ${text.slice(text.length - tail).trimStart()}`;
+}
+
+/** `count` items spread evenly from first to last. */
+export function pickEvenly<T>(items: T[], count: number): T[] {
+  if (items.length <= count) return items.slice();
+  if (count <= 1) return items.slice(0, Math.max(0, count));
+  return Array.from(
+    { length: count },
+    (_, i) => items[Math.round((i * (items.length - 1)) / (count - 1))],
+  );
+}
+
+/** Joins lines within `maxChars`, trimming long lines before giving up any line. */
+export function fitLines(lines: string[], maxChars: number): string {
+  const joined = lines.join(SEPARATOR);
+  if (joined.length <= maxChars) return joined;
+  const sizeAt = (cap: number) =>
+    lines.reduce((sum, line) => sum + Math.min(line.length, cap) + SEPARATOR.length, -SEPARATOR.length);
+  if (sizeAt(MIN_LINE_CHARS) > maxChars) {
+    const count = Math.max(1, Math.floor(maxChars / (MIN_LINE_CHARS + SEPARATOR.length)));
+    return pickEvenly(lines, count)
+      .map((line) => shorten(line, MIN_LINE_CHARS))
+      .join(SEPARATOR);
+  }
+  let low = MIN_LINE_CHARS;
+  let high = maxChars;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (sizeAt(middle) <= maxChars) low = middle;
+    else high = middle - 1;
+  }
+  return lines.map((line) => shorten(line, low)).join(SEPARATOR);
+}
+
+/** One very long turn must not count as a single unsplittable line. */
+export function splitLongLine(label: string, text: string): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const pieces: string[] = [];
+  let rest = clean;
+  while (rest.length > LONG_LINE_CHARS) {
+    const space = rest.lastIndexOf(' ', LONG_LINE_CHARS);
+    const cut = space > LONG_LINE_CHARS / 2 ? space : LONG_LINE_CHARS;
+    pieces.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) pieces.push(rest);
+  return pieces.map((piece) => `${label}: ${piece}`);
+}
+
+/** Consecutive parts of similar size that together hold every line. */
+export function splitIntoParts(lines: string[], partChars: number, maxParts = RECAP_MAX_PARTS): string[][] {
+  const total = lines.reduce((sum, line) => sum + line.length + SEPARATOR.length, 0);
+  if (total - SEPARATOR.length <= partChars) return lines.length > 0 ? [lines] : [];
+  const count = Math.min(maxParts, Math.max(2, Math.ceil(total / (partChars * 0.9))));
+  const parts: string[][] = Array.from({ length: count }, () => []);
+  let used = 0;
+  for (const line of lines) {
+    const size = line.length + SEPARATOR.length;
+    parts[Math.min(count - 1, Math.floor(((used + size / 2) * count) / total))].push(line);
+    used += size;
+  }
+  return parts.filter((part) => part.length > 0);
+}
+
+export function parseRecapItems(raw: string, max = RECAP_MAX_ITEMS): string[] {
+  return raw
+    .split(/\s*\|\s*|\r?\n+/)
+    .map((line) =>
+      line
+        .replace(/\*\*/g, '')
+        // List markers only: "16px grid" and "1.5x" keep their numbers.
+        .replace(/^\s*(?:[-*•–]+(?!\d)|\d{1,2}[.)](?!\d))\s*/, '')
+        .trim(),
+    )
+    .filter((line) => line.length >= 4 && !line.startsWith('http'))
+    .slice(0, max);
+}
+
+function rateLimitSeconds(error: unknown): number | null {
+  const match = error instanceof Error ? error.message.match(/^RATE_LIMIT:(\d+)/) : null;
+  return match ? Number(match[1]) : null;
+}
+
+function sleep(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason);
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+export interface WholeRecapOptions {
+  /** "Speaker: text" lines in time order. */
+  lines: string[];
+  partChars: number;
+  /** Instructions for a session (or combined notes) and for one part of it. */
+  finalSystem: string;
+  partSystem: string;
+  ask: (system: string, lines: string[]) => Promise<string>;
+  signal?: AbortSignal;
+  wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
+  now?: () => number;
+}
+
+/** Null when the AI gave nothing usable, so the caller can fall back. */
+export async function recapWholeSession(options: WholeRecapOptions): Promise<string[] | null> {
+  const { lines, partChars, finalSystem, partSystem, ask, signal } = options;
+  const wait = options.wait ?? sleep;
+  const now = options.now ?? Date.now;
+  const parts = splitIntoParts(lines, partChars);
+  if (parts.length === 0) return null;
+  if (parts.length === 1) {
+    const items = parseRecapItems(await ask(finalSystem, parts[0]));
+    return items.length > 0 ? items : null;
+  }
+
+  const deadline = now() + RECAP_DEADLINE_MS;
+  let waited = false;
+  let failures = 0;
+  let stopped = false;
+
+  const tryAsk = async (system: string, input: string[]): Promise<string[]> => {
+    if (stopped || now() >= deadline) return [];
+    try {
+      const items = parseRecapItems(await ask(system, input));
+      failures = 0;
+      return items;
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      const seconds = rateLimitSeconds(error);
+      if (seconds !== null) {
+        if (waited || seconds > RECAP_MAX_WAIT_SEC || now() + seconds * 1000 >= deadline) {
+          stopped = true;
+          return [];
+        }
+        waited = true;
+        await wait(seconds * 1000, signal);
+        return tryAsk(system, input);
+      }
+      failures++;
+      if (failures >= 2) stopped = true;
+      return [];
+    }
+  };
+
+  const notes: string[][] = [];
+  let answered = 0;
+  for (const part of parts) {
+    const items = await tryAsk(partSystem, part);
+    if (items.length > 0) answered++;
+    notes.push(items.length > 0 ? items : localNotes(part));
+  }
+  if (answered === 0) return null;
+
+  const combined = await tryAsk(
+    finalSystem,
+    notes.map((items, i) => `(${i + 1}/${notes.length}) ${items.join('; ')}`),
+  );
+  if (combined.length > 0) return combined;
+
+  // Combining failed: one note from every part first, then the spare room.
+  const quota = notes.map(() => 1);
+  let room = RECAP_MAX_ITEMS - notes.length;
+  for (let i = 0; room > 0 && i < notes.length; i++) {
+    if (notes[i].length > 1) {
+      quota[i]++;
+      room--;
+    }
+  }
+  return notes.flatMap((items, i) => items.slice(0, quota[i]));
+}
+
+/** Stand-in for a part the AI did not summarize: its most substantial line. */
+function localNotes(part: string[]): string[] {
+  const longest = part.reduce((best, line) => (line.length > best.length ? line : best), part[0]);
+  return [shorten(longest, 180)];
+}

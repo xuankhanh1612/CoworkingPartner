@@ -232,3 +232,16 @@ test('legacy Co-Creator localStorage history migrates once into projects', async
   );
   assert.equal((marker as { key: string } | undefined)?.key, MIGRATED_LEGACY_KEY);
 });
+
+test('speaker names and an edited transcript survive in the project', async () => {
+  resetDb();
+  const project = buildProject({ ownerId: 'names-owner' });
+  assert.equal('speakerNames' in project.session, false);
+  await createProject(project);
+  const transcript = [{ id: 1, speaker: 'you' as const, text: 'sửa', timestampSec: 3 }];
+  await patchProject(project.id, { session: { transcript } });
+  await patchProject(project.id, { session: { speakerNames: { you: 'Lan' } } });
+  const stored = await getProject(project.id);
+  assert.deepEqual(stored?.session.transcript, transcript);
+  assert.deepEqual(stored?.session.speakerNames, { you: 'Lan' });
+});

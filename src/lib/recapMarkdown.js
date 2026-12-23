@@ -31,7 +31,7 @@ export function formatRecapMeta(focusLabel, durationSec, pinCount, language) {
   return `${focusLabel} · ${formatDurationMinutes(durationSec, language)} · ${pinsText}`;
 }
 
-export function buildRecapMarkdown({ focusLabel, durationSec, takeaways, sources, pins, language }) {
+export function buildRecapMarkdown({ focusLabel, durationSec, takeaways, sources, pins, language, speakerNames }) {
   const t = getTranslations(language);
   const safeTakeaways = Array.isArray(takeaways) ? takeaways.filter((item) => typeof item === 'string' && item.trim()) : [];
   const safeSources = Array.isArray(sources) ? sources : [];
@@ -75,7 +75,9 @@ export function buildRecapMarkdown({ focusLabel, durationSec, takeaways, sources
       const captions = Array.isArray(pin.captions) ? pin.captions : [];
       if (captions.length > 0) {
         for (const cap of captions) {
-          const speaker = cap.speaker === 'gemini' ? t.speakerGemini : t.speakerYou;
+          const speaker = cap.speaker === 'gemini'
+            ? speakerNames?.gemini || t.speakerGemini
+            : speakerNames?.you || t.speakerYou;
           lines.push(`- **${speaker}:** ${String(cap.text || '').trim()}`);
         }
       } else {

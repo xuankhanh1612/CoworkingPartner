@@ -81,6 +81,12 @@ export interface CoCreatorProjectState {
   chat: CoCreatorChatTurn[];
 }
 
+/** Custom speaker labels; projects saved before this existed have none. */
+export interface SpeakerNames {
+  you?: string;
+  gemini?: string;
+}
+
 export interface ProjectSession {
   focus: string;
   focusLabel: string;
@@ -89,6 +95,7 @@ export interface ProjectSession {
   sources: ProjectSource[];
   takeaways: string[];
   transcript: TranscriptEntry[];
+  speakerNames?: SpeakerNames;
 }
 
 export interface ProjectRecord {
@@ -345,6 +352,7 @@ function emptySession(entry: Partial<ProjectSession> = {}): ProjectSession {
     sources: entry.sources ?? [],
     takeaways: entry.takeaways ?? [],
     transcript: entry.transcript ?? [],
+    ...(entry.speakerNames ? { speakerNames: entry.speakerNames } : null),
   };
 }
 

@@ -69,6 +69,7 @@ import {
   type CoCreatorProjectState,
   type ProjectPin,
   type ProjectRecord,
+  type SpeakerNames,
 } from './lib/projectsDb.ts';
 import { createSaveQueue, hasGeneratedName, hasProjectChanges } from './lib/projectSync.ts';
 import { useProjects } from './hooks/useProjects.ts';
@@ -97,6 +98,7 @@ interface RecapInput {
   projectId: string;
   focus: FocusId;
   transcript: TranscriptEntry[];
+  speakerNames?: SpeakerNames;
 }
 
 const LANGUAGE_STORAGE_KEY = 'coworking-partner-lang';
@@ -317,6 +319,16 @@ function WorkspaceApp({
   const [recapLoading, setRecapLoading] = useState(qaMode === 'post-loading');
   const [recapError, setRecapError] = useState<string | null>(null);
 
+  // Transcript of the session on the recap page; edits are saved to its project.
+  const [sessionTranscript, setSessionTranscript] = useState<TranscriptEntry[]>(() =>
+    qaMode === 'post' ? getFullTranscript(buildQaCaptions()) : [],
+  );
+  const sessionTranscriptRef = useRef(sessionTranscript);
+  sessionTranscriptRef.current = sessionTranscript;
+  const [speakerNames, setSpeakerNames] = useState<SpeakerNames>({});
+  const speakerNamesRef = useRef(speakerNames);
+  speakerNamesRef.current = speakerNames;
+
   // Projects: one project per work session, persisted in IndexedDB under the
   // device's anonymous guest id, with the Co-Creator working state attached.
   const projects = useProjects();
@@ -378,7 +390,8 @@ function WorkspaceApp({
   const cropFlashTimerRef = useRef(0);
   const greetingTimerRef = useRef(0);
   const recapAbortRef = useRef<AbortController | null>(null);
-  const lastRecapInputRef = useRef<RecapInput | null>(null);
+  // Recaps still being written, by project: at most one each.
+  const recapRunsRef = useRef(new Map<string, AbortController>());
   const userSpectrumRef = useRef(new Uint8Array(64));
 
   // Initialize free Web Speech TTS speaker once
@@ -608,7 +621,7 @@ function WorkspaceApp({
     return () => {
       mountedRef.current = false;
       window.clearTimeout(stageTimerRef.current);
-      recapAbortRef.current?.abort();
+      for (const run of recapRunsRef.current.values()) run.abort();
       teardownLiveMedia();
     };
   }, [teardownLiveMedia]);
@@ -736,6 +749,8 @@ function WorkspaceApp({
         setCaptionState(createCaptionState());
         setPins([]);
         setTakeaways([]);
+        setSessionTranscript([]);
+        setSpeakerNames({});
         setRecapLoading(false);
         setRecapError(null);
         setPartnerCaption('');
@@ -894,6 +909,7 @@ function WorkspaceApp({
         takeaways?: string[];
         pins?: PinnedFrame[];
         transcript?: TranscriptEntry[];
+        speakerNames?: SpeakerNames;
         durationSec?: number;
       },
     ) => {
@@ -905,6 +921,7 @@ function WorkspaceApp({
             ...(patch.takeaways ? { takeaways: patch.takeaways } : null),
             ...(patch.pins ? { pins: toProjectPins(patch.pins) } : null),
             ...(patch.transcript ? { transcript: patch.transcript } : null),
+            ...(patch.speakerNames ? { speakerNames: patch.speakerNames } : null),
           },
         });
         if (next && activeProjectRef.current?.id === id) {
@@ -920,23 +937,27 @@ function WorkspaceApp({
 
   const runRecapGeneration = useCallback(
     async (input: RecapInput) => {
-      recapAbortRef.current?.abort();
-      recapAbortRef.current = null;
-      setTakeaways([]);
-      setRecapError(null);
-      if (input.transcript.length === 0) {
-        setRecapLoading(false);
-        return;
-      }
-      const controller = new AbortController();
-      recapAbortRef.current = controller;
-      setRecapLoading(true);
       const onScreen = () => mountedRef.current && projectIdRef.current === input.projectId;
+      const runs = recapRunsRef.current;
+      // Only an older recap of the same project is replaced.
+      runs.get(input.projectId)?.abort();
+      runs.delete(input.projectId);
+      const hasLines = input.transcript.length > 0;
+      const controller = new AbortController();
+      if (hasLines) runs.set(input.projectId, controller);
+      if (onScreen()) {
+        recapAbortRef.current = hasLines ? controller : null;
+        setTakeaways([]);
+        setRecapError(null);
+        setRecapLoading(hasLines);
+      }
+      if (!hasLines) return;
       try {
         const items = await generateFreeRecap({
           focus: input.focus,
           language: languageRef.current,
           transcript: input.transcript,
+          speakerNames: input.speakerNames,
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
@@ -946,6 +967,7 @@ function WorkspaceApp({
         if (controller.signal.aborted || !onScreen()) return;
         setRecapError(getTranslationCatalog(languageRef.current).freeAiErrorHint);
       } finally {
+        if (runs.get(input.projectId) === controller) runs.delete(input.projectId);
         if (mountedRef.current && recapAbortRef.current === controller) {
           recapAbortRef.current = null;
           setRecapLoading(false);
@@ -968,6 +990,8 @@ function WorkspaceApp({
     const durationSec = elapsedSecRef.current;
     teardownLiveMedia();
     setTakeaways([]);
+    setSessionTranscript(transcript);
+    setSpeakerNames({});
     setRecapError(null);
     setRecapLoading(transcript.length > 0);
     transitionToStage('post');
@@ -980,9 +1004,7 @@ function WorkspaceApp({
       await persistProjectSession(id, { ended: true, durationSec, pins: endedPins, transcript });
       return id;
     });
-    const recapInput: RecapInput = { projectId, focus: focusRef.current, transcript };
-    lastRecapInputRef.current = recapInput;
-    await runRecapGeneration(recapInput);
+    await runRecapGeneration({ projectId, focus: focusRef.current, transcript });
   }, [
     persistProjectSession,
     qaMode,
@@ -1096,7 +1118,7 @@ function WorkspaceApp({
         saveQueue.cancel();
         if (stage === 'live') teardownLiveMedia();
         // A recap still being written keeps going and lands in its own project.
-        recapAbortRef.current = null;
+        recapAbortRef.current = recapRunsRef.current.get(row.id) ?? null;
         setActiveProject(row);
         const restoredChat = Array.isArray(row.cocreator.chat) ? row.cocreator.chat : [];
         setCoCreatorChat(restoredChat);
@@ -1106,7 +1128,9 @@ function WorkspaceApp({
         }));
         setPins(row.session.pins as PinnedFrame[]);
         setTakeaways(row.session.takeaways);
-        setRecapLoading(false);
+        setSessionTranscript(row.session.transcript ?? []);
+        setSpeakerNames(row.session.speakerNames ?? {});
+        setRecapLoading(recapAbortRef.current !== null);
         setRecapError(null);
         setElapsedSec(row.session.durationSec);
         elapsedSecRef.current = row.session.durationSec;
@@ -1119,9 +1143,35 @@ function WorkspaceApp({
     [saveQueue, stage, teardownLiveMedia, transitionToStage],
   );
 
+  // Rebuild the recap of the project on screen from its transcript as edited.
   const handleRetryRecap = useCallback(() => {
-    if (lastRecapInputRef.current) void runRecapGeneration(lastRecapInputRef.current);
+    void runRecapGeneration({
+      projectId: projectIdRef.current,
+      focus: getFocusMode(activeProjectRef.current?.session.focus ?? focusRef.current).id,
+      transcript: sessionTranscriptRef.current,
+      speakerNames: speakerNamesRef.current,
+    });
   }, [runRecapGeneration]);
+
+  const handleTranscriptChange = useCallback(
+    (transcript: TranscriptEntry[]) => {
+      const projectId = projectIdRef.current;
+      sessionTranscriptRef.current = transcript;
+      setSessionTranscript(transcript);
+      void saveQueue.run(() => persistProjectSession(projectId, { transcript }));
+    },
+    [persistProjectSession, saveQueue],
+  );
+
+  const handleSpeakerNamesChange = useCallback(
+    (names: SpeakerNames) => {
+      const projectId = projectIdRef.current;
+      speakerNamesRef.current = names;
+      setSpeakerNames(names);
+      void saveQueue.run(() => persistProjectSession(projectId, { speakerNames: names }));
+    },
+    [persistProjectSession, saveQueue],
+  );
 
   const handleSaveApiKey = useCallback(
     (key: string) => {
@@ -1390,6 +1440,12 @@ function WorkspaceApp({
             recapError={recapError}
             onRetryRecap={handleRetryRecap}
             onNewSession={() => void handleNewSession()}
+            projectId={activeProject?.id ?? null}
+            spokenLanguage={activeProject?.language}
+            transcript={sessionTranscript}
+            speakerNames={speakerNames}
+            onTranscriptChange={handleTranscriptChange}
+            onSpeakerNamesChange={handleSpeakerNamesChange}
             hasApiKey={hasApiKey}
             onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
           />
