@@ -6,6 +6,8 @@
 // optionally pastes their own Gemini API key to switch to smarter replies.
 // Falls back across known text models when one is unavailable.
 
+import { clipMiddle, MAX_GEMINI_PROMPT_CHARS } from './promptBudget.ts';
+
 export const GEMINI_REST_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 export const GEMINI_REST_TIMEOUT_MS = 30_000;
 
@@ -93,7 +95,7 @@ async function postGenerateContent(
   return { ok: res.ok, status: res.status, raw };
 }
 
-function classifyFailure(status: number, raw: string, hasImage = false): GeminiRestError {
+function classifyFailure(status: number, raw: string): GeminiRestError {
   const message = extractErrorMessage(raw);
   if (status === 404) {
     return new GeminiRestError(message || 'model not found', { status, modelMissing: true });
@@ -101,8 +103,6 @@ function classifyFailure(status: number, raw: string, hasImage = false): GeminiR
   const invalidKey =
     status === 401 ||
     status === 403 ||
-    // With a picture attached, a 400 may be about the picture: keep the user's key.
-    (status === 400 && !hasImage) ||
     INVALID_KEY_PATTERN.test(message);
   return new GeminiRestError(message || `Gemini REST HTTP ${status}`, { status, invalidKey });
 }
@@ -115,7 +115,7 @@ function buildGeneratePayload(options: GeminiGenerateOptions): Record<string, un
         role: 'user',
         parts: [
           ...(image ? [{ inlineData: { mimeType: image.mimeType, data: image.data } }] : []),
-          { text: options.prompt.slice(0, 8000) },
+          { text: clipMiddle(options.prompt, MAX_GEMINI_PROMPT_CHARS) },
         ],
       },
     ],
@@ -165,7 +165,7 @@ export async function generateGeminiText(options: GeminiGenerateOptions): Promis
   for (const model of GEMINI_TEXT_MODELS) {
     const result = await postGenerateContent(model, payload, options.apiKey, signal);
     if (result.ok) return readCandidateText(result.raw);
-    const error = classifyFailure(result.status, result.raw, Boolean(options.image));
+    const error = classifyFailure(result.status, result.raw);
     if (error.modelMissing) {
       lastError = error;
       continue;

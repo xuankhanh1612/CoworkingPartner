@@ -94,15 +94,6 @@ export function saysNothing(raw: string): boolean {
   return /^[\s"'`*.[(]*none[\s"'`*.\])]*$/i.test(raw);
 }
 
-/** Pictures are decoration: read as content they make the AI invent a topic. */
-export function stripEmoji(text: string): string {
-  return text
-    .replace(/[0-9#*]\uFE0F?\u20E3/g, ' ')
-    .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\uFE0F]/gu, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 /** Guesses about the user and remarks on the mood of the chat are not takeaways. */
 const NOT_A_TAKEAWAY = [
   /^(?:có thể|có lẽ|có vẻ|dường như|hình như)(?: là| như)? (?:người dùng|bạn ấy|họ)(?=\s)/iu,

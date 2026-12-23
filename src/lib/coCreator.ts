@@ -6,6 +6,7 @@
 // Strictly excludes cryptocurrency / Solana / USDC / USDT / Pump.fun / Raydium rails.
 
 import { FREE_AI_TIMEOUT_MS, freeAiCompleteDetailed, type FreeAiEngineKind } from './freeAi.ts';
+import { clipMiddle } from './promptBudget.ts';
 import { getUserApiKey } from './userApiKey.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './languages.js';
 import { getCoCreatorStrings } from './coCreatorI18n.ts';
@@ -285,7 +286,7 @@ export function appendCoCreatorChatTurn(
   turn: CoCreatorChatTurn,
   limit = CO_CREATOR_CHAT_LIMIT,
 ): CoCreatorChatTurn[] {
-  const text = sanitizeNoCryptoText(turn.text || '').trim().slice(0, 600);
+  const text = sanitizeNoCryptoText(turn.text || '').trim().slice(0, 2000);
   if (!text) return turns;
   return [...turns, { ...(turn.id ? { id: turn.id } : null), role: turn.role, text }].slice(-limit);
 }
@@ -329,7 +330,7 @@ export function formatLiveConversationForBrief(
     .slice(-12)
     .map((turn) => {
       const who = turn.role === 'user' ? youLabel : 'Miko';
-      return `- ${who}: ${sanitizeNoCryptoText(turn.text).trim().slice(0, 280)}`;
+      return `- ${who}: ${clipMiddle(sanitizeNoCryptoText(turn.text).trim(), turn.role === 'user' ? 600 : 280)}`;
     });
   while (lines.length > 1 && lines.join('\n').length > maxChars) lines.shift();
   return lines.length > 0 ? `${heading}:\n${lines.join('\n')}` : '';
@@ -401,8 +402,9 @@ export function buildCoCreatorPartnerContext(
   if (answers.length > 0) {
     parts.push(`Clarifications: ${answers.join(' | ')}`);
   }
+  // Canned on-device advice is a template, not something about this project.
   const advice = state.advice;
-  if (advice) {
+  if (advice && advice.engine !== 'local') {
     const bits = [advice.title, advice.summary, ...advice.recommendations.slice(0, 2)].filter(Boolean);
     parts.push(`Advice: ${sanitizeNoCryptoText(bits.join(' — ')).slice(0, 500)}`);
   }

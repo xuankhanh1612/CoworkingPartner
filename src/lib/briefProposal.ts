@@ -19,8 +19,6 @@ export const BRIEF_BLOCK_CLOSE = '[[/BRIEF]]';
 export const MAX_EDITABLE_BRIEF_CHARS = 2400;
 /** Room for a full rewrite of the longest editable brief plus the spoken reply. */
 export const BRIEF_REPLY_MAX_TOKENS = 4096;
-/** How much of the brief `buildCoCreatorPartnerContext` already sends. */
-const CONTEXT_BRIEF_CHARS = 600;
 const MAX_PROPOSAL_CHARS = 4000;
 const MIN_PROPOSAL_CHARS = 8;
 
@@ -69,19 +67,18 @@ function cleanBrief(text: string): string {
  * its prompt in a URL, where accented or Japanese text grows several times.
  * A brief that only mirrors the chat is never sent; Miko writes one instead.
  */
-export function buildBriefCommandHint(base: BriefBase | null): string {
+/** `seen` is the rest of the prompt: a brief it does not hold in full is added here. */
+export function buildBriefCommandHint(base: BriefBase | null, seen = ''): string {
   if (!base) return '';
   const own = hasOwnBrief(base);
-  const brief = own ? sanitizeNoCryptoText(base.prompt) : '';
+  const brief = own ? sanitizeNoCryptoText(base.prompt).trim() : '';
   if (brief.length > MAX_EDITABLE_BRIEF_CHARS) {
     return 'If the user asks you to change the brief, say it is too long for you to rewrite and must be edited in the box below.';
   }
   return [
     `Only if the user asks to change the brief: say in one sentence what you suggest, then append ${BRIEF_BLOCK_OPEN}${own ? FROM_BRIEF : FROM_CHAT}${BRIEF_BLOCK_CLOSE}.`,
     'It is a proposal the user must approve, so never say it is done. Otherwise never write that tag.',
-    brief.length > CONTEXT_BRIEF_CHARS
-      ? `The brief above continues: ${brief.slice(CONTEXT_BRIEF_CHARS)}`
-      : '',
+    brief && !seen.includes(brief) ? `The whole current brief: ${brief}` : '',
   ]
     .filter(Boolean)
     .join(' ');

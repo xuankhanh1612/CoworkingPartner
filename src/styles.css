@@ -1512,6 +1512,46 @@ input {
   
 }
 
+/* The user's latest row can be corrected when it was misheard. */
+.caption-row:has(> .caption-fix-btn) {
+  grid-template-columns: 5.25rem minmax(0, 1fr) auto;
+}
+
+.caption-fix {
+  display: flex;
+  gap: var(--s-2);
+  min-width: 0;
+}
+
+.caption-fix-input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background-color: var(--bg);
+  color: var(--text-primary);
+  font-size: var(--fs-sm);
+}
+
+.caption-fix-btn {
+  height: 28px;
+  padding: 0 var(--s-2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.caption-fix-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+
 .captions-stage--compact {
   max-width: none;
   height: 66px;
@@ -7050,6 +7090,10 @@ input {
   .captions-stage:not(.captions-stage--compact) .caption-row {
     grid-template-columns: 3rem minmax(0, 1fr);
     column-gap: var(--s-2);
+  }
+
+  .captions-stage:not(.captions-stage--compact) .caption-row:has(> .caption-fix-btn) {
+    grid-template-columns: 3rem minmax(0, 1fr) auto;
   }
 
   /* Keep the control dock (mute / voice / avatars / End) in reach while the

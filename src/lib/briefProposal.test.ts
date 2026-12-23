@@ -94,12 +94,12 @@ test('echoed instructions, unchanged briefs and stray text are not proposals', (
 
 test('the hint is short, never sends a brief that mirrors the chat, and carries long briefs whole', () => {
   assert.equal(buildBriefCommandHint(null), '');
-  assert.ok(buildBriefCommandHint(own).length < 340);
+  assert.ok(buildBriefCommandHint(own, `Brief: ${own.prompt}`).length < 340);
   assert.equal(buildBriefCommandHint(following).includes('Live conversation'), false);
   assert.match(buildBriefCommandHint(following), /based on this conversation/);
 
   const long = `${'a'.repeat(600)}TAIL`;
-  assert.ok(buildBriefCommandHint({ ...own, prompt: long }).endsWith('TAIL'));
+  assert.ok(buildBriefCommandHint({ ...own, prompt: long }, `Brief: ${long.slice(0, 200)} […] TAIL`).endsWith(long));
   const huge = { ...own, prompt: 'a'.repeat(MAX_EDITABLE_BRIEF_CHARS + 1) };
   assert.equal(buildBriefCommandHint(huge).includes('[[BRIEF]]'), false);
   assert.equal(split('Ok. [[BRIEF]]Poster tông cam ấm[[/BRIEF]]', huge).brief, null);

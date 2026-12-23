@@ -63,13 +63,26 @@ import {
   splitBriefProposal,
   type BriefProposal,
 } from './lib/briefProposal.ts';
-import { removePartnerEcho } from './lib/echoGuard.ts';
+import { dropLatestUserRow, dropLatestUserTurns } from './lib/chatCorrection.ts';
+import { removePartnerEcho, splitWords } from './lib/echoGuard.ts';
 import {
   FreeSpeechRecognizer,
   FreeVoiceSpeaker,
   isSpeechRecognitionSupported,
 } from './lib/freeSpeech.ts';
+import {
+  buildHearingNote,
+  buildRepeatQuestion,
+  isHesitation,
+  judgeHearing,
+} from './lib/hearing.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './lib/languages.js';
+import { toSpokenText } from './lib/spokenText.ts';
+import {
+  createUtteranceAssembler,
+  type Utterance,
+  type UtteranceAssembler,
+} from './lib/utterance.ts';
 import type { ProjectsController } from './hooks/useProjects.ts';
 import {
   buildProject,
@@ -116,6 +129,8 @@ interface RecapInput {
 }
 
 const LANGUAGE_STORAGE_KEY = 'coworking-partner-lang';
+/** The partner stops talking once this many words of the user are heard. */
+const INTERRUPT_WORDS = 4;
 
 function readInitialLanguage(): LanguageCode {
   try {
@@ -131,7 +146,8 @@ function readInitialLanguage(): LanguageCode {
   } catch {
     // Ignore storage/URL errors.
   }
-  return 'en';
+  // Speech is recognised in this language, so a first visit follows the browser.
+  return normalizeLanguage(navigator.language);
 }
 
 function createEphemeralProjectId(): string {
@@ -296,6 +312,8 @@ function WorkspaceApp({
   mutedRef.current = muted;
   const [speechListening, setSpeechListening] = useState(false);
   const [speechInterim, setSpeechInterim] = useState('');
+  const speechInterimRef = useRef(speechInterim);
+  speechInterimRef.current = speechInterim;
   const [speechSupported] = useState(() => isSpeechRecognitionSupported());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [elapsedSec, setElapsedSec] = useState(() => {
@@ -405,6 +423,9 @@ function WorkspaceApp({
   if (!userVoiceRef.current) userVoiceRef.current = new UserVoiceLevelCapture();
   const chatHistoryRef = useRef<FreeAiTurn[]>([]);
   const chatTurnSeqRef = useRef(0);
+  const utteranceRef = useRef<UtteranceAssembler | null>(null);
+  /** User messages since Miko last asked to repeat. */
+  const turnsSinceCheckRef = useRef(Infinity);
   // Shared live-conversation thread mirrored into the Co-Creator panel below.
   const [coCreatorChat, setCoCreatorChat] = useState<CoCreatorChatTurn[]>([]);
   const chatAbortRef = useRef<AbortController | null>(null);
@@ -441,7 +462,10 @@ function WorkspaceApp({
   }, []);
 
   const appendPartnerMessage = useCallback(
-    (text: string, expression: LiveExpression) => {
+    (reply: string, expression: LiveExpression) => {
+      // Shown, stored, spoken and compared with the microphone: one same text.
+      const text = toSpokenText(reply);
+      if (!text) return;
       setPartnerExpression(expression);
       setPartnerCaption(text);
       setActiveSpeaker('gemini');
@@ -467,17 +491,8 @@ function WorkspaceApp({
     [mirrorChatTurn],
   );
 
-  const sendUserMessage = useCallback(
-    async (rawInput: string) => {
-      const text = rawInput.trim();
-      if (!text) return;
-      speakerRef.current?.stop();
-      chatAbortRef.current?.abort();
-      const controller = new AbortController();
-      chatAbortRef.current = controller;
-
-      setStatusMessage(null);
-      setActiveSpeaker('you');
+  const recordUserTurn = useCallback(
+    (text: string) => {
       setCaptionState((prev) => {
         const next = appendCaption(prev, {
           speaker: 'you',
@@ -487,13 +502,54 @@ function WorkspaceApp({
         });
         return announceCompletedSpeakerRow(next, 'you');
       });
-
-      const historySnapshot = chatHistoryRef.current.slice(-6);
       chatHistoryRef.current = [
         ...chatHistoryRef.current.slice(-12),
         { role: 'user', text },
       ];
       mirrorChatTurn('user', text);
+    },
+    [mirrorChatTurn],
+  );
+
+  // `heard` is given for spoken messages only; typed ones are never in doubt.
+  const sendUserMessage = useCallback(
+    async (rawInput: string, heard?: Utterance) => {
+      const text = rawInput.trim();
+      if (!text) return;
+      speakerRef.current?.stop();
+      chatAbortRef.current?.abort();
+      const controller = new AbortController();
+      chatAbortRef.current = controller;
+
+      setStatusMessage(null);
+      setActiveSpeaker('you');
+      // Words spoken just before typing were said first.
+      const waiting = utteranceRef.current?.take();
+      if (waiting) {
+        setSpeechInterim('');
+        recordUserTurn(waiting.text);
+      }
+      const historySnapshot = chatHistoryRef.current;
+      recordUserTurn(text);
+
+      const verdict = heard
+        ? judgeHearing({
+            text,
+            confidence: heard.confidence,
+            language: languageRef.current,
+            turnsSinceCheck: turnsSinceCheckRef.current,
+          })
+        : 'clear';
+      turnsSinceCheckRef.current += 1;
+      const repeatQuestion =
+        verdict === 'ask' ? buildRepeatQuestion(text, languageRef.current) : null;
+      if (verdict === 'ask') turnsSinceCheckRef.current = 0;
+      if (repeatQuestion) {
+        chatAbortRef.current = null;
+        setPartnerThinking(false);
+        appendPartnerMessage(repeatQuestion, 'neutral');
+        return;
+      }
 
       // The frame lives only in this request: it is never stored in the project.
       const maySendScreen = canSendScreen({
@@ -513,16 +569,20 @@ function WorkspaceApp({
           cocreatorStateRef.current,
           languageRef.current,
         );
-        const system = buildPartnerSystemPrompt(
-          focusRef.current,
-          languageRef.current,
-          hasScreenRef.current,
-          coCreatorContext,
-        );
         const briefBase = captureBriefBase(cocreatorStateRef.current);
         const briefScope = panelKeyRef.current;
+        const background = [
+          buildPartnerSystemPrompt(
+            focusRef.current,
+            languageRef.current,
+            hasScreenRef.current,
+            coCreatorContext,
+          ),
+          buildHearingNote(verdict),
+        ].filter(Boolean).join(' ');
         const rawReply = await freeAiChatReply({
-          system: `${system} ${buildBriefCommandHint(briefBase)}`.trim(),
+          system: background,
+          extraSystem: buildBriefCommandHint(briefBase, background),
           maxOutputTokens: BRIEF_REPLY_MAX_TOKENS,
           history: historySnapshot,
           input: text,
@@ -565,7 +625,22 @@ function WorkspaceApp({
         }
       }
     },
-    [appendPartnerMessage, mirrorChatTurn, removeApiKey],
+    [appendPartnerMessage, recordUserTurn, removeApiKey],
+  );
+
+  // The user corrects what was misheard: the wrong words and the answer to them
+  // are replaced. If something newer was said meanwhile, it is a new message.
+  const handleFixHeard = useCallback(
+    (rowId: number, text: string) => {
+      const latest = captionStateRef.current.rows.findLast((row) => row.speaker === 'you');
+      if (latest?.id === rowId) {
+        setCaptionState(dropLatestUserRow);
+        chatHistoryRef.current = dropLatestUserTurns(chatHistoryRef.current);
+        setCoCreatorChat(dropLatestUserTurns);
+      }
+      void sendUserMessage(text);
+    },
+    [sendUserMessage],
   );
 
   const sendUserMessageRef = useRef(sendUserMessage);
@@ -577,20 +652,37 @@ function WorkspaceApp({
     // Miko never answers itself and the project below keeps only the user's.
     const withoutEcho = (heard: string, heardFrom: number) =>
       removePartnerEcho(heard, heardFrom, speakerRef.current?.getRecentLines() ?? []);
+    const utterance = createUtteranceAssembler(
+      (heard) => {
+        if (!mountedRef.current) return;
+        setSpeechInterim('');
+        void sendUserMessageRef.current(heard.text, heard);
+      },
+      () => languageRef.current,
+    );
+    utteranceRef.current = utterance;
     const recognizer = new FreeSpeechRecognizer({
       onInterim: (heard, heardFrom) => {
         if (!mountedRef.current) return;
         const text = withoutEcho(heard, heardFrom);
-        setSpeechInterim(text);
-        if (text) setActiveSpeaker('you');
-      },
-      onFinal: (heard, heardFrom) => {
-        if (!mountedRef.current) return;
-        setSpeechInterim('');
-        const text = withoutEcho(heard, heardFrom);
-        if (text && !mutedRef.current) {
-          void sendUserMessageRef.current(text);
+        utterance.interim(text);
+        setSpeechInterim(`${utterance.pending()} ${text}`.trim());
+        if (!text) return;
+        setActiveSpeaker('you');
+        if (speakerRef.current?.isSpeaking() && splitWords(text).length >= INTERRUPT_WORDS) {
+          speakerRef.current.stop();
         }
+      },
+      onFinal: (heard, heardFrom, confidence) => {
+        if (!mountedRef.current) return;
+        const text = withoutEcho(heard, heardFrom);
+        if (text && !mutedRef.current && !isHesitation(text)) {
+          // More is being said: whatever Miko was about to answer is outdated.
+          speakerRef.current?.stop();
+          chatAbortRef.current?.abort();
+          utterance.add(text, confidence);
+        }
+        setSpeechInterim(utterance.pending());
       },
       onState: (listening, error) => {
         if (!mountedRef.current) return;
@@ -606,6 +698,8 @@ function WorkspaceApp({
     });
     recognizerRef.current = recognizer;
     return () => {
+      utterance.take();
+      utteranceRef.current = null;
       recognizer.stop();
       recognizerRef.current = null;
     };
@@ -652,6 +746,7 @@ function WorkspaceApp({
     chatAbortRef.current?.abort();
     chatAbortRef.current = null;
     speakerRef.current?.stop();
+    utteranceRef.current?.take();
     recognizerRef.current?.stop();
     userVoiceRef.current?.stop();
     setSpeechListening(false);
@@ -795,6 +890,7 @@ function WorkspaceApp({
 
         sessionStartMsRef.current = Date.now();
         chatHistoryRef.current = [];
+        turnsSinceCheckRef.current = Infinity;
         setCoCreatorChat([]);
         setElapsedSec(0);
         setMuted(false);
@@ -910,6 +1006,8 @@ function WorkspaceApp({
     mutedRef.current = nextMuted;
     setMuted(nextMuted);
     if (nextMuted) {
+      const waiting = utteranceRef.current?.take();
+      if (waiting) void sendUserMessageRef.current(waiting.text, waiting);
       recognizerRef.current?.stop();
       userVoiceRef.current?.stop();
     } else {
@@ -1063,7 +1161,18 @@ function WorkspaceApp({
       transitionToStage('post');
       return;
     }
-    const transcript = getFullTranscript(captionStateRef.current);
+    // Words still on screen as "being heard" are part of the session too.
+    const unsent = speechInterimRef.current.trim();
+    if (unsent) recordUserTurn(unsent);
+    const transcript = getFullTranscript(
+      unsent
+        ? appendCaption(captionStateRef.current, {
+            speaker: 'you',
+            text: unsent,
+            sessionStartMs: sessionStartMsRef.current,
+          })
+        : captionStateRef.current,
+    );
     const endedPins = pinsRef.current;
     const endedMarkers = markersRef.current;
     const durationSec = readSessionSec();
@@ -1095,6 +1204,7 @@ function WorkspaceApp({
     persistProjectSession,
     qaMode,
     readSessionSec,
+    recordUserTurn,
     runRecapGeneration,
     saveQueue,
     teardownLiveMedia,
@@ -1499,6 +1609,7 @@ function WorkspaceApp({
           speechInterim={speechInterim}
           speechSupported={speechSupported}
           onSendText={(text) => void sendUserMessage(text)}
+          onFixHeard={qaMode ? undefined : handleFixHeard}
           stageClassName={`app-stage ${stageExiting ? 'app-stage--exiting' : 'app-stage--entering'}`}
           screenStream={screenStream}
           hasScreen={hasScreen}

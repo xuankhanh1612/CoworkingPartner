@@ -9,7 +9,6 @@ import {
   recapWholeSession,
   splitIntoParts,
   splitLongLine,
-  stripEmoji,
 } from './recapParts.ts';
 
 const manyLines = (count: number, size = 80) =>
@@ -158,7 +157,6 @@ test('guesses, mood remarks and emoji are dropped, real points stay', () => {
     ['Có thể đổi nền sang xanh'],
   );
   assert.deepEqual(parseRecapItems('The user might be testing | The conversation was friendly | Use 16px'), ['Use 16px']);
-  assert.equal(stripEmoji('Chào 👋🏽 bạn 👨‍👩‍👧 1️⃣ số 16 ❤️ 🇻🇳!'), 'Chào bạn số 16 !');
 });
 
 test('the recap prompt is grounded in the user and never mentions the mode', async (t) => {

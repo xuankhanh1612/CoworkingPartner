@@ -149,7 +149,7 @@ test('shared partner context surfaces brief, answers and advice for Miko', () =>
     [],
     'en',
   );
-  const ctx = buildCoCreatorPartnerContext(
+  const contextWith = (card: typeof advice) => buildCoCreatorPartnerContext(
     {
       mode: 'image',
       prompt: 'Launch poster with Solana accents',
@@ -159,16 +159,18 @@ test('shared partner context surfaces brief, answers and advice for Miko', () =>
         { id: 'q1', question: 'Aspect ratio?', options: ['16:9'], answer: '16:9' },
         { id: 'q2', question: 'Skipped?', options: ['a'], skipped: true },
       ],
-      advice,
+      advice: card,
     },
     'en',
   );
+  const ctx = contextWith({ ...advice, engine: 'pollinations' });
   assert.match(ctx, /Mode: Image/);
   assert.match(ctx, /Brief: Launch poster with/);
   assert.equal(BANNED_PATTERN.test(ctx), false, 'context sanitized');
   assert.match(ctx, /Clarifications: Aspect ratio\? -> 16:9/);
   assert.equal(ctx.includes('Skipped?'), false);
   assert.match(ctx, /Advice:/);
+  assert.equal(contextWith(advice).includes('Advice:'), false, 'canned advice is not project knowledge');
 
   // Nothing touched yet: no context leaks into Miko's prompt.
   assert.equal(
