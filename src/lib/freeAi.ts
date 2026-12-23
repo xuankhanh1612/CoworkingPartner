@@ -372,6 +372,8 @@ export function buildGreetingLine(language: LanguageCode, focus: FocusId): FreeA
 
 export async function freeAiChatReply(params: {
   system: string;
+  /** Room for longer replies; only the Gemini key path has such a limit. */
+  maxOutputTokens?: number;
   history: FreeAiTurn[];
   input: string;
   language: LanguageCode;
@@ -391,7 +393,13 @@ export async function freeAiChatReply(params: {
   // 1. Smarter mode: the user's own Gemini key answers first.
   if (apiKey) {
     try {
-      const raw = await generateGeminiText({ apiKey, prompt, system, signal });
+      const raw = await generateGeminiText({
+        apiKey,
+        prompt,
+        system,
+        signal,
+        maxOutputTokens: params.maxOutputTokens,
+      });
       const parsed = parseEmotionTaggedReply(raw);
       return { ...parsed, engine: 'gemini-key' };
     } catch (err) {

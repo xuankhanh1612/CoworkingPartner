@@ -12,6 +12,13 @@ import { createPortal } from 'react-dom';
 import type { TranslationCatalog } from '../lib/avatarI18n.ts';
 import type { CaptionAnnouncement, CaptionRow } from '../lib/captions.js';
 import type { LanguageCode } from '../lib/languages.js';
+import {
+  chooseStageLayout,
+  loadStageLayout,
+  resolveStageLayout,
+  saveStageLayout,
+  type StageLayout,
+} from '../lib/stageLayout.ts';
 import { AvatarStudio, type AvatarStudioConfig } from './AvatarStudio.tsx';
 import { CropMarks, type CropMarkState } from './CropMarks.tsx';
 import {
@@ -31,6 +38,7 @@ import { PartnerAvatar, type PartnerAvatarSource } from './PartnerAvatar.tsx';
 import { PipHud } from './PipHud.tsx';
 import { RollingCaptions } from './RollingCaptions.tsx';
 import { RulerCanvas } from './RulerCanvas.tsx';
+import { StageLayoutPicker } from './StageLayoutPicker.tsx';
 
 interface FlyingPinState {
   imageUrl: string;
@@ -156,6 +164,14 @@ export function LiveStage({
   const [flyingPin, setFlyingPin] = useState<FlyingPinState | null>(null);
   const [justSavedSnapshot, setJustSavedSnapshot] = useState(false);
   const [showAvatars, setShowAvatars] = useState(true);
+  const [layoutPrefs, setLayoutPrefs] = useState(loadStageLayout);
+  const layout = resolveStageLayout(layoutPrefs, hasScreen);
+  const handleLayoutChange = (next: StageLayout) => {
+    const prefs = chooseStageLayout(layoutPrefs, next, hasScreen);
+    setLayoutPrefs(prefs);
+    saveStageLayout(prefs);
+  };
+  const partnerIsHero = layout === 'miko' || !hasScreen;
   const savedTimerRef = useRef<number>(0);
   const flyingPinTimerRef = useRef<number>(0);
   const mountedRef = useRef(true);
@@ -332,8 +348,26 @@ export function LiveStage({
         <section className="stage-column stage-live" aria-label={t.liveAria}>
           <div className="live-stage-card">
             <div className="live-stage-main">
-              {hasScreen ? (
-                <div className={`live-visual-row ${showAvatars ? 'live-visual-row--split-dual' : ''}`}>
+              {showAvatars && (
+                <StageLayoutPicker
+                  language={language}
+                  value={layout}
+                  hasScreen={hasScreen}
+                  onChange={handleLayoutChange}
+                />
+              )}
+              {/* One tree for every layout, with and without a shared screen, so
+                  switching never remounts the avatars, the camera or the video. */}
+              <div
+                className={`live-layout live-layout--${layout} ${
+                  !hasScreen
+                    ? 'live-dual-arena'
+                    : showAvatars
+                      ? 'live-visual-row live-visual-row--split-dual'
+                      : 'live-visual-row'
+                }`}
+              >
+                {hasScreen && (
                   <div className="artboard-assembly">
                     <div className="ruler-strip ruler-strip--top">
                       <RulerCanvas
@@ -382,76 +416,43 @@ export function LiveStage({
                       />
                     </div>
                   </div>
-                  {showAvatars && (
-                    <div className="live-screen-avatars-stack">
-                      <PartnerAvatar
-                        t={t}
-                        source={partnerSource}
-                        onSourceChange={onPartnerSourceChange}
-                        enabled={partnerAvatarEnabled}
-                        onToggleEnabled={onTogglePartnerAvatar}
-                        lighting={avatarConfig.lighting}
-                        background={avatarConfig.background}
-                        fit={avatarConfig.fit}
-                        expression={partnerExpression}
-                        speaking={partnerSpeaking}
-                        thinking={partnerThinking}
-                        hasReplay={hasPartnerReplay}
-                        getVoiceLevel={getPartnerVoiceLevel}
-                        onReplay={onReplayPartner}
-                        onStopSpeaking={onStopPartnerSpeech}
-                        variant="companion"
-                      />
-                      <AvatarStudio
-                        t={t}
-                        title={t.youAvatarTitle}
-                        config={avatarConfig}
-                        onConfigChange={onAvatarConfigChange}
-                        enabled={userAvatarEnabled}
-                        onToggleEnabled={onToggleUserAvatar}
-                        variant="companion"
-                        getUserVoiceLevel={getUserVoiceLevel}
-                      />
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="live-dual-arena">
-                  {showAvatars && (
-                    <div className="live-dual-avatars">
-                      <PartnerAvatar
-                        t={t}
-                        source={partnerSource}
-                        onSourceChange={onPartnerSourceChange}
-                        enabled={partnerAvatarEnabled}
-                        onToggleEnabled={onTogglePartnerAvatar}
-                        lighting={avatarConfig.lighting}
-                        background={avatarConfig.background}
-                        fit={avatarConfig.fit}
-                        expression={partnerExpression}
-                        onExpressionChange={onPartnerExpressionChange}
-                        speaking={partnerSpeaking}
-                        thinking={partnerThinking}
-                        speechText={partnerCaption}
-                        hasReplay={hasPartnerReplay}
-                        getVoiceLevel={getPartnerVoiceLevel}
-                        onReplay={onReplayPartner}
-                        onStopSpeaking={onStopPartnerSpeech}
-                        variant="hero"
-                      />
-                      <AvatarStudio
-                        t={t}
-                        title={t.youAvatarTitle}
-                        config={avatarConfig}
-                        onConfigChange={onAvatarConfigChange}
-                        enabled={userAvatarEnabled}
-                        onToggleEnabled={onToggleUserAvatar}
-                        variant="hero"
-                        getUserVoiceLevel={getUserVoiceLevel}
-                        allowHotkeys={false}
-                      />
-                    </div>
-                  )}
+                )}
+                {showAvatars && (
+                  <div className={hasScreen ? 'live-screen-avatars-stack' : 'live-dual-avatars'}>
+                    <PartnerAvatar
+                      t={t}
+                      source={partnerSource}
+                      onSourceChange={onPartnerSourceChange}
+                      enabled={partnerAvatarEnabled}
+                      onToggleEnabled={onTogglePartnerAvatar}
+                      lighting={avatarConfig.lighting}
+                      background={avatarConfig.background}
+                      fit={avatarConfig.fit}
+                      expression={partnerExpression}
+                      onExpressionChange={onPartnerExpressionChange}
+                      speaking={partnerSpeaking}
+                      thinking={partnerThinking}
+                      speechText={partnerCaption}
+                      hasReplay={hasPartnerReplay}
+                      getVoiceLevel={getPartnerVoiceLevel}
+                      onReplay={onReplayPartner}
+                      onStopSpeaking={onStopPartnerSpeech}
+                      variant={partnerIsHero ? 'hero' : 'companion'}
+                    />
+                    <AvatarStudio
+                      t={t}
+                      title={t.youAvatarTitle}
+                      config={avatarConfig}
+                      onConfigChange={onAvatarConfigChange}
+                      enabled={userAvatarEnabled}
+                      onToggleEnabled={onToggleUserAvatar}
+                      variant={layout === 'duo' && !hasScreen ? 'hero' : 'companion'}
+                      getUserVoiceLevel={getUserVoiceLevel}
+                      allowHotkeys={hasScreen}
+                    />
+                  </div>
+                )}
+                {!hasScreen && (
                   <div className="live-mic-rulers live-dual-rulers">
                     <RulerCanvas
                       speaker="gemini"
@@ -470,8 +471,8 @@ export function LiveStage({
                       qaLevels={qaUserLevels}
                     />
                   </div>
-                </div>
-              )}
+                )}
+              </div>
 
               {statusMessage && (
                 <div className="inline-banner inline-banner--live" role="status">

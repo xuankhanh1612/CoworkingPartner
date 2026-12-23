@@ -53,6 +53,13 @@ import {
   generateFreeRecap,
   type FreeAiTurn,
 } from './lib/freeAi.ts';
+import {
+  BRIEF_REPLY_MAX_TOKENS,
+  buildBriefCommandHint,
+  captureBriefBase,
+  splitBriefProposal,
+  type BriefProposal,
+} from './lib/briefProposal.ts';
 import { removePartnerEcho } from './lib/echoGuard.ts';
 import {
   FreeSpeechRecognizer,
@@ -333,6 +340,11 @@ function WorkspaceApp({
     key: 0,
     state: null,
   });
+  const panelKeyRef = useRef(panelSeed.key);
+  panelKeyRef.current = panelSeed.key;
+  // A brief change suggested by Miko; the panel applies it only on the user's click.
+  const [briefProposal, setBriefProposal] = useState<BriefProposal | null>(null);
+  const clearBriefProposal = useCallback(() => setBriefProposal(null), []);
   const projectIdRef = useRef<string>(createEphemeralProjectId());
   // Set while a session is live: its transcript and snapshots are saved as it runs.
   const liveProjectIdRef = useRef<string | null>(null);
@@ -469,14 +481,27 @@ function WorkspaceApp({
           hasScreenRef.current,
           coCreatorContext,
         );
-        const reply = await freeAiChatReply({
-          system,
+        const briefBase = captureBriefBase(cocreatorStateRef.current);
+        const briefScope = panelKeyRef.current;
+        const rawReply = await freeAiChatReply({
+          system: `${system} ${buildBriefCommandHint(briefBase)}`.trim(),
+          maxOutputTokens: BRIEF_REPLY_MAX_TOKENS,
           history: historySnapshot,
           input: text,
           language: languageRef.current,
           signal: controller.signal,
         });
         if (!mountedRef.current || chatAbortRef.current !== controller) return;
+        // Only the words around a proposed brief are shown, spoken and stored.
+        const { reply, brief } = splitBriefProposal(rawReply, briefBase, languageRef.current);
+        if (brief && briefBase) {
+          setBriefProposal({
+            id: `bp-${Date.now()}`,
+            scope: briefScope,
+            text: brief,
+            base: briefBase,
+          });
+        }
         appendPartnerMessage(reply.text, reply.expression);
       } catch (err) {
         if (!mountedRef.current || controller.signal.aborted) return;
@@ -1409,6 +1434,8 @@ function WorkspaceApp({
           initialState={panelSeed.state}
           onProjectState={handleProjectState}
           onOpenProject={handlePanelOpenProject}
+          briefProposal={briefProposal?.scope === panelSeed.key ? briefProposal : null}
+          onBriefProposalDone={clearBriefProposal}
         />
       </div>
 
