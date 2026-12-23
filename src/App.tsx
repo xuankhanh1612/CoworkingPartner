@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   canShareScreen,
   captureJpegFrame,
+  captureSharedScreen,
   requestScreenStream,
   stopMediaStream,
 } from './audio/screenCapture.ts';
@@ -27,8 +28,10 @@ import { CoWorkingIcon } from './components/Icons.tsx';
 import { LanguageToggle } from './components/LanguageToggle.tsx';
 import { LiveStage } from './components/LiveStage.tsx';
 import type { PartnerAvatarSource } from './components/PartnerAvatar.tsx';
+import { MarkMomentButton } from './components/MarkMomentButton.tsx';
 import { PipHud } from './components/PipHud.tsx';
 import { PostStage } from './components/PostStage.tsx';
+import { ScreenVisionStatus } from './components/ScreenVisionStatus.tsx';
 import { SetupStage } from './components/SetupStage.tsx';
 import { getTranslationCatalog } from './lib/avatarI18n.ts';
 import {
@@ -53,13 +56,33 @@ import {
   generateFreeRecap,
   type FreeAiTurn,
 } from './lib/freeAi.ts';
-import { removePartnerEcho } from './lib/echoGuard.ts';
+import {
+  BRIEF_REPLY_MAX_TOKENS,
+  buildBriefCommandHint,
+  captureBriefBase,
+  splitBriefProposal,
+  type BriefProposal,
+} from './lib/briefProposal.ts';
+import { dropLatestUserRow, dropLatestUserTurns } from './lib/chatCorrection.ts';
+import { removePartnerEcho, splitWords } from './lib/echoGuard.ts';
 import {
   FreeSpeechRecognizer,
   FreeVoiceSpeaker,
   isSpeechRecognitionSupported,
 } from './lib/freeSpeech.ts';
+import {
+  buildHearingNote,
+  buildRepeatQuestion,
+  isHesitation,
+  judgeHearing,
+} from './lib/hearing.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './lib/languages.js';
+import { toSpokenText } from './lib/spokenText.ts';
+import {
+  createUtteranceAssembler,
+  type Utterance,
+  type UtteranceAssembler,
+} from './lib/utterance.ts';
 import type { ProjectsController } from './hooks/useProjects.ts';
 import {
   buildProject,
@@ -69,8 +92,13 @@ import {
   type CoCreatorProjectState,
   type ProjectPin,
   type ProjectRecord,
+  type SpeakerNames,
 } from './lib/projectsDb.ts';
 import { createSaveQueue, hasGeneratedName, hasProjectChanges } from './lib/projectSync.ts';
+import { canSendScreen, loadSendScreen, saveSendScreen } from './lib/screenVision.ts';
+import { getScreenVisionStrings } from './lib/screenVisionI18n.ts';
+import { createMarker, readMarkers, type SessionMarker } from './lib/sessionTimeline.ts';
+import { getUserApiKey } from './lib/userApiKey.ts';
 import { useProjects } from './hooks/useProjects.ts';
 import { useUserApiKey } from './hooks/useUserApiKey.ts';
 import { formatClock, type PinnedFrame } from './lib/recapMarkdown.js';
@@ -97,9 +125,12 @@ interface RecapInput {
   projectId: string;
   focus: FocusId;
   transcript: TranscriptEntry[];
+  speakerNames?: SpeakerNames;
 }
 
 const LANGUAGE_STORAGE_KEY = 'coworking-partner-lang';
+/** The partner stops talking once this many words of the user are heard. */
+const INTERRUPT_WORDS = 4;
 
 function readInitialLanguage(): LanguageCode {
   try {
@@ -115,7 +146,8 @@ function readInitialLanguage(): LanguageCode {
   } catch {
     // Ignore storage/URL errors.
   }
-  return 'en';
+  // Speech is recognised in this language, so a first visit follows the browser.
+  return normalizeLanguage(navigator.language);
 }
 
 function createEphemeralProjectId(): string {
@@ -280,6 +312,8 @@ function WorkspaceApp({
   mutedRef.current = muted;
   const [speechListening, setSpeechListening] = useState(false);
   const [speechInterim, setSpeechInterim] = useState('');
+  const speechInterimRef = useRef(speechInterim);
+  speechInterimRef.current = speechInterim;
   const [speechSupported] = useState(() => isSpeechRecognitionSupported());
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [elapsedSec, setElapsedSec] = useState(() => {
@@ -311,11 +345,29 @@ function WorkspaceApp({
   });
   const pinsRef = useRef(pins);
   pinsRef.current = pins;
+  const [markers, setMarkers] = useState<SessionMarker[]>([]);
+  const markersRef = useRef(markers);
+  markersRef.current = markers;
+  // Whether each message may carry an image of the shared screen to Google.
+  const [sendScreenEnabled, setSendScreenEnabled] = useState(loadSendScreen);
+  const sendScreenRef = useRef(sendScreenEnabled);
+  sendScreenRef.current = sendScreenEnabled;
+  const [screenAttached, setScreenAttached] = useState(false);
   const [takeaways, setTakeaways] = useState<string[]>(() =>
     qaMode === 'post' ? QA_TAKEAWAYS : [],
   );
   const [recapLoading, setRecapLoading] = useState(qaMode === 'post-loading');
   const [recapError, setRecapError] = useState<string | null>(null);
+
+  // Transcript of the session on the recap page; edits are saved to its project.
+  const [sessionTranscript, setSessionTranscript] = useState<TranscriptEntry[]>(() =>
+    qaMode === 'post' ? getFullTranscript(buildQaCaptions()) : [],
+  );
+  const sessionTranscriptRef = useRef(sessionTranscript);
+  sessionTranscriptRef.current = sessionTranscript;
+  const [speakerNames, setSpeakerNames] = useState<SpeakerNames>({});
+  const speakerNamesRef = useRef(speakerNames);
+  speakerNamesRef.current = speakerNames;
 
   // Projects: one project per work session, persisted in IndexedDB under the
   // device's anonymous guest id, with the Co-Creator working state attached.
@@ -333,6 +385,11 @@ function WorkspaceApp({
     key: 0,
     state: null,
   });
+  const panelKeyRef = useRef(panelSeed.key);
+  panelKeyRef.current = panelSeed.key;
+  // A brief change suggested by Miko; the panel applies it only on the user's click.
+  const [briefProposal, setBriefProposal] = useState<BriefProposal | null>(null);
+  const clearBriefProposal = useCallback(() => setBriefProposal(null), []);
   const projectIdRef = useRef<string>(createEphemeralProjectId());
   // Set while a session is live: its transcript and snapshots are saved as it runs.
   const liveProjectIdRef = useRef<string | null>(null);
@@ -366,6 +423,9 @@ function WorkspaceApp({
   if (!userVoiceRef.current) userVoiceRef.current = new UserVoiceLevelCapture();
   const chatHistoryRef = useRef<FreeAiTurn[]>([]);
   const chatTurnSeqRef = useRef(0);
+  const utteranceRef = useRef<UtteranceAssembler | null>(null);
+  /** User messages since Miko last asked to repeat. */
+  const turnsSinceCheckRef = useRef(Infinity);
   // Shared live-conversation thread mirrored into the Co-Creator panel below.
   const [coCreatorChat, setCoCreatorChat] = useState<CoCreatorChatTurn[]>([]);
   const chatAbortRef = useRef<AbortController | null>(null);
@@ -378,7 +438,8 @@ function WorkspaceApp({
   const cropFlashTimerRef = useRef(0);
   const greetingTimerRef = useRef(0);
   const recapAbortRef = useRef<AbortController | null>(null);
-  const lastRecapInputRef = useRef<RecapInput | null>(null);
+  // Recaps still being written, by project: at most one each.
+  const recapRunsRef = useRef(new Map<string, AbortController>());
   const userSpectrumRef = useRef(new Uint8Array(64));
 
   // Initialize free Web Speech TTS speaker once
@@ -401,7 +462,10 @@ function WorkspaceApp({
   }, []);
 
   const appendPartnerMessage = useCallback(
-    (text: string, expression: LiveExpression) => {
+    (reply: string, expression: LiveExpression) => {
+      // Shown, stored, spoken and compared with the microphone: one same text.
+      const text = toSpokenText(reply);
+      if (!text) return;
       setPartnerExpression(expression);
       setPartnerCaption(text);
       setActiveSpeaker('gemini');
@@ -427,17 +491,8 @@ function WorkspaceApp({
     [mirrorChatTurn],
   );
 
-  const sendUserMessage = useCallback(
-    async (rawInput: string) => {
-      const text = rawInput.trim();
-      if (!text) return;
-      speakerRef.current?.stop();
-      chatAbortRef.current?.abort();
-      const controller = new AbortController();
-      chatAbortRef.current = controller;
-
-      setStatusMessage(null);
-      setActiveSpeaker('you');
+  const recordUserTurn = useCallback(
+    (text: string) => {
       setCaptionState((prev) => {
         const next = appendCaption(prev, {
           speaker: 'you',
@@ -447,14 +502,65 @@ function WorkspaceApp({
         });
         return announceCompletedSpeakerRow(next, 'you');
       });
-
-      const historySnapshot = chatHistoryRef.current.slice(-6);
       chatHistoryRef.current = [
         ...chatHistoryRef.current.slice(-12),
         { role: 'user', text },
       ];
       mirrorChatTurn('user', text);
+    },
+    [mirrorChatTurn],
+  );
 
+  // `heard` is given for spoken messages only; typed ones are never in doubt.
+  const sendUserMessage = useCallback(
+    async (rawInput: string, heard?: Utterance) => {
+      const text = rawInput.trim();
+      if (!text) return;
+      speakerRef.current?.stop();
+      chatAbortRef.current?.abort();
+      const controller = new AbortController();
+      chatAbortRef.current = controller;
+
+      setStatusMessage(null);
+      setActiveSpeaker('you');
+      // Words spoken just before typing were said first.
+      const waiting = utteranceRef.current?.take();
+      if (waiting) {
+        setSpeechInterim('');
+        recordUserTurn(waiting.text);
+      }
+      const historySnapshot = chatHistoryRef.current;
+      recordUserTurn(text);
+
+      const verdict = heard
+        ? judgeHearing({
+            text,
+            confidence: heard.confidence,
+            language: languageRef.current,
+            turnsSinceCheck: turnsSinceCheckRef.current,
+          })
+        : 'clear';
+      turnsSinceCheckRef.current += 1;
+      const repeatQuestion =
+        verdict === 'ask' ? buildRepeatQuestion(text, languageRef.current) : null;
+      if (verdict === 'ask') turnsSinceCheckRef.current = 0;
+      if (repeatQuestion) {
+        chatAbortRef.current = null;
+        setPartnerThinking(false);
+        appendPartnerMessage(repeatQuestion, 'neutral');
+        return;
+      }
+
+      // The frame lives only in this request: it is never stored in the project.
+      const maySendScreen = canSendScreen({
+        hasKey: Boolean(getUserApiKey()),
+        hasScreen: hasScreenRef.current,
+        enabled: sendScreenRef.current,
+      });
+      const screenshot = maySendScreen
+        ? captureSharedScreen(videoRef.current, screenStreamRef.current)
+        : null;
+      setScreenAttached(Boolean(screenshot));
       setPartnerThinking(true);
       try {
         // Miko reads the same brief, clarifications and advice as the
@@ -463,20 +569,41 @@ function WorkspaceApp({
           cocreatorStateRef.current,
           languageRef.current,
         );
-        const system = buildPartnerSystemPrompt(
-          focusRef.current,
-          languageRef.current,
-          hasScreenRef.current,
-          coCreatorContext,
-        );
-        const reply = await freeAiChatReply({
-          system,
+        const briefBase = captureBriefBase(cocreatorStateRef.current);
+        const briefScope = panelKeyRef.current;
+        const background = [
+          buildPartnerSystemPrompt(
+            focusRef.current,
+            languageRef.current,
+            hasScreenRef.current,
+            coCreatorContext,
+          ),
+          buildHearingNote(verdict),
+        ].filter(Boolean).join(' ');
+        const rawReply = await freeAiChatReply({
+          system: background,
+          extraSystem: buildBriefCommandHint(briefBase, background),
+          maxOutputTokens: BRIEF_REPLY_MAX_TOKENS,
           history: historySnapshot,
           input: text,
           language: languageRef.current,
           signal: controller.signal,
+          ...(screenshot ? { screenshot } : null),
         });
         if (!mountedRef.current || chatAbortRef.current !== controller) return;
+        // Only the words around a proposed brief are shown, spoken and stored.
+        const { reply, brief } = splitBriefProposal(rawReply, briefBase, languageRef.current);
+        if (brief && briefBase) {
+          setBriefProposal({
+            id: `bp-${Date.now()}`,
+            scope: briefScope,
+            text: brief,
+            base: briefBase,
+          });
+        }
+        if (maySendScreen && !(screenshot && reply.engine === 'gemini-key')) {
+          setStatusMessage(getScreenVisionStrings(languageRef.current).replyWithoutScreen);
+        }
         appendPartnerMessage(reply.text, reply.expression);
       } catch (err) {
         if (!mountedRef.current || controller.signal.aborted) return;
@@ -498,7 +625,22 @@ function WorkspaceApp({
         }
       }
     },
-    [appendPartnerMessage, mirrorChatTurn, removeApiKey],
+    [appendPartnerMessage, recordUserTurn, removeApiKey],
+  );
+
+  // The user corrects what was misheard: the wrong words and the answer to them
+  // are replaced. If something newer was said meanwhile, it is a new message.
+  const handleFixHeard = useCallback(
+    (rowId: number, text: string) => {
+      const latest = captionStateRef.current.rows.findLast((row) => row.speaker === 'you');
+      if (latest?.id === rowId) {
+        setCaptionState(dropLatestUserRow);
+        chatHistoryRef.current = dropLatestUserTurns(chatHistoryRef.current);
+        setCoCreatorChat(dropLatestUserTurns);
+      }
+      void sendUserMessage(text);
+    },
+    [sendUserMessage],
   );
 
   const sendUserMessageRef = useRef(sendUserMessage);
@@ -510,20 +652,37 @@ function WorkspaceApp({
     // Miko never answers itself and the project below keeps only the user's.
     const withoutEcho = (heard: string, heardFrom: number) =>
       removePartnerEcho(heard, heardFrom, speakerRef.current?.getRecentLines() ?? []);
+    const utterance = createUtteranceAssembler(
+      (heard) => {
+        if (!mountedRef.current) return;
+        setSpeechInterim('');
+        void sendUserMessageRef.current(heard.text, heard);
+      },
+      () => languageRef.current,
+    );
+    utteranceRef.current = utterance;
     const recognizer = new FreeSpeechRecognizer({
       onInterim: (heard, heardFrom) => {
         if (!mountedRef.current) return;
         const text = withoutEcho(heard, heardFrom);
-        setSpeechInterim(text);
-        if (text) setActiveSpeaker('you');
-      },
-      onFinal: (heard, heardFrom) => {
-        if (!mountedRef.current) return;
-        setSpeechInterim('');
-        const text = withoutEcho(heard, heardFrom);
-        if (text && !mutedRef.current) {
-          void sendUserMessageRef.current(text);
+        utterance.interim(text);
+        setSpeechInterim(`${utterance.pending()} ${text}`.trim());
+        if (!text) return;
+        setActiveSpeaker('you');
+        if (speakerRef.current?.isSpeaking() && splitWords(text).length >= INTERRUPT_WORDS) {
+          speakerRef.current.stop();
         }
+      },
+      onFinal: (heard, heardFrom, confidence) => {
+        if (!mountedRef.current) return;
+        const text = withoutEcho(heard, heardFrom);
+        if (text && !mutedRef.current && !isHesitation(text)) {
+          // More is being said: whatever Miko was about to answer is outdated.
+          speakerRef.current?.stop();
+          chatAbortRef.current?.abort();
+          utterance.add(text, confidence);
+        }
+        setSpeechInterim(utterance.pending());
       },
       onState: (listening, error) => {
         if (!mountedRef.current) return;
@@ -539,6 +698,8 @@ function WorkspaceApp({
     });
     recognizerRef.current = recognizer;
     return () => {
+      utterance.take();
+      utteranceRef.current = null;
       recognizer.stop();
       recognizerRef.current = null;
     };
@@ -585,6 +746,7 @@ function WorkspaceApp({
     chatAbortRef.current?.abort();
     chatAbortRef.current = null;
     speakerRef.current?.stop();
+    utteranceRef.current?.take();
     recognizerRef.current?.stop();
     userVoiceRef.current?.stop();
     setSpeechListening(false);
@@ -608,7 +770,7 @@ function WorkspaceApp({
     return () => {
       mountedRef.current = false;
       window.clearTimeout(stageTimerRef.current);
-      recapAbortRef.current?.abort();
+      for (const run of recapRunsRef.current.values()) run.abort();
       teardownLiveMedia();
     };
   }, [teardownLiveMedia]);
@@ -728,6 +890,7 @@ function WorkspaceApp({
 
         sessionStartMsRef.current = Date.now();
         chatHistoryRef.current = [];
+        turnsSinceCheckRef.current = Infinity;
         setCoCreatorChat([]);
         setElapsedSec(0);
         setMuted(false);
@@ -735,7 +898,10 @@ function WorkspaceApp({
         setActiveSpeaker('quiet');
         setCaptionState(createCaptionState());
         setPins([]);
+        setMarkers([]);
         setTakeaways([]);
+        setSessionTranscript([]);
+        setSpeakerNames({});
         setRecapLoading(false);
         setRecapError(null);
         setPartnerCaption('');
@@ -805,12 +971,22 @@ function WorkspaceApp({
     ],
   );
 
+  // Same clock as the transcript timestamps, right even when a background tab
+  // throttles timers (usual while another window is being shared).
+  const readSessionSec = useCallback(
+    () =>
+      qaMode
+        ? elapsedSecRef.current
+        : Math.max(0, Math.floor((Date.now() - sessionStartMsRef.current) / 1000)),
+    [qaMode],
+  );
+
   // Elapsed session clock on Live stage
   useEffect(() => {
     if (stage !== 'live' || qaMode) return;
-    const id = window.setInterval(() => setElapsedSec((prev) => prev + 1), 1000);
+    const id = window.setInterval(() => setElapsedSec(readSessionSec()), 1000);
     return () => window.clearInterval(id);
-  }, [stage, qaMode]);
+  }, [stage, qaMode, readSessionSec]);
 
   // Subtle crop-mark heartbeat while sharing screen
   useEffect(() => {
@@ -830,6 +1006,8 @@ function WorkspaceApp({
     mutedRef.current = nextMuted;
     setMuted(nextMuted);
     if (nextMuted) {
+      const waiting = utteranceRef.current?.take();
+      if (waiting) void sendUserMessageRef.current(waiting.text, waiting);
       recognizerRef.current?.stop();
       userVoiceRef.current?.stop();
     } else {
@@ -877,12 +1055,23 @@ function WorkspaceApp({
     const nextPin: PinnedFrame = {
       id: `pin-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       imageUrl: dataUrl,
-      timestampSec: elapsedSecRef.current,
+      timestampSec: readSessionSec(),
       captions: getRecentCaptionPair(captionStateRef.current),
     };
     setPins((prev) => [...prev, nextPin]);
     return dataUrl;
-  }, [qaMode]);
+  }, [qaMode, readSessionSec]);
+
+  const handleMarkMoment = useCallback((): number => {
+    const marker = createMarker(readSessionSec());
+    setMarkers((prev) => [...prev, marker]);
+    return marker.timestampSec;
+  }, [readSessionSec]);
+
+  const handleSendScreenChange = useCallback((enabled: boolean) => {
+    setSendScreenEnabled(enabled);
+    saveSendScreen(enabled);
+  }, []);
 
   // Write the end of a session (or its recap) into that session's own project,
   // which may no longer be the one on screen. Runs inside the save queue.
@@ -894,6 +1083,8 @@ function WorkspaceApp({
         takeaways?: string[];
         pins?: PinnedFrame[];
         transcript?: TranscriptEntry[];
+        speakerNames?: SpeakerNames;
+        markers?: SessionMarker[];
         durationSec?: number;
       },
     ) => {
@@ -905,6 +1096,8 @@ function WorkspaceApp({
             ...(patch.takeaways ? { takeaways: patch.takeaways } : null),
             ...(patch.pins ? { pins: toProjectPins(patch.pins) } : null),
             ...(patch.transcript ? { transcript: patch.transcript } : null),
+            ...(patch.speakerNames ? { speakerNames: patch.speakerNames } : null),
+            ...(patch.markers ? { markers: patch.markers } : null),
           },
         });
         if (next && activeProjectRef.current?.id === id) {
@@ -920,23 +1113,27 @@ function WorkspaceApp({
 
   const runRecapGeneration = useCallback(
     async (input: RecapInput) => {
-      recapAbortRef.current?.abort();
-      recapAbortRef.current = null;
-      setTakeaways([]);
-      setRecapError(null);
-      if (input.transcript.length === 0) {
-        setRecapLoading(false);
-        return;
-      }
-      const controller = new AbortController();
-      recapAbortRef.current = controller;
-      setRecapLoading(true);
       const onScreen = () => mountedRef.current && projectIdRef.current === input.projectId;
+      const runs = recapRunsRef.current;
+      // Only an older recap of the same project is replaced.
+      runs.get(input.projectId)?.abort();
+      runs.delete(input.projectId);
+      const hasLines = input.transcript.length > 0;
+      const controller = new AbortController();
+      if (hasLines) runs.set(input.projectId, controller);
+      if (onScreen()) {
+        recapAbortRef.current = hasLines ? controller : null;
+        setTakeaways([]);
+        setRecapError(null);
+        setRecapLoading(hasLines);
+      }
+      if (!hasLines) return;
       try {
         const items = await generateFreeRecap({
           focus: input.focus,
           language: languageRef.current,
           transcript: input.transcript,
+          speakerNames: input.speakerNames,
           signal: controller.signal,
         });
         if (controller.signal.aborted) return;
@@ -946,6 +1143,7 @@ function WorkspaceApp({
         if (controller.signal.aborted || !onScreen()) return;
         setRecapError(getTranslationCatalog(languageRef.current).freeAiErrorHint);
       } finally {
+        if (runs.get(input.projectId) === controller) runs.delete(input.projectId);
         if (mountedRef.current && recapAbortRef.current === controller) {
           recapAbortRef.current = null;
           setRecapLoading(false);
@@ -963,11 +1161,26 @@ function WorkspaceApp({
       transitionToStage('post');
       return;
     }
-    const transcript = getFullTranscript(captionStateRef.current);
+    // Words still on screen as "being heard" are part of the session too.
+    const unsent = speechInterimRef.current.trim();
+    if (unsent) recordUserTurn(unsent);
+    const transcript = getFullTranscript(
+      unsent
+        ? appendCaption(captionStateRef.current, {
+            speaker: 'you',
+            text: unsent,
+            sessionStartMs: sessionStartMsRef.current,
+          })
+        : captionStateRef.current,
+    );
     const endedPins = pinsRef.current;
-    const durationSec = elapsedSecRef.current;
+    const endedMarkers = markersRef.current;
+    const durationSec = readSessionSec();
+    setElapsedSec(durationSec);
     teardownLiveMedia();
     setTakeaways([]);
+    setSessionTranscript(transcript);
+    setSpeakerNames({});
     setRecapError(null);
     setRecapLoading(transcript.length > 0);
     transitionToStage('post');
@@ -975,17 +1188,25 @@ function WorkspaceApp({
     // panel stays mounted below the recap so work can continue on the project.
     void saveQueue.flush();
     const projectId = await saveQueue.run(async () => {
+      // Its project may have been deleted mid-session: the ending needs a row to go to.
+      if (!activeProjectRef.current) await saveProjectRef.current();
       const id = projectIdRef.current;
       liveProjectIdRef.current = null;
-      await persistProjectSession(id, { ended: true, durationSec, pins: endedPins, transcript });
+      await persistProjectSession(id, {
+        ended: true,
+        durationSec,
+        pins: endedPins,
+        transcript,
+        markers: endedMarkers,
+      });
       return id;
     });
-    const recapInput: RecapInput = { projectId, focus: focusRef.current, transcript };
-    lastRecapInputRef.current = recapInput;
-    await runRecapGeneration(recapInput);
+    await runRecapGeneration({ projectId, focus: focusRef.current, transcript });
   }, [
     persistProjectSession,
     qaMode,
+    readSessionSec,
+    recordUserTurn,
     runRecapGeneration,
     saveQueue,
     teardownLiveMedia,
@@ -1006,6 +1227,7 @@ function WorkspaceApp({
           durationSec: elapsedSecRef.current,
           pins: toProjectPins(pinsRef.current),
           transcript: getFullTranscript(captionStateRef.current),
+          markers: markersRef.current,
         }
       : null;
     try {
@@ -1061,7 +1283,7 @@ function WorkspaceApp({
   useEffect(() => {
     if (stage !== 'live' || qaMode) return;
     saveQueue.schedule();
-  }, [captionState, pins, qaMode, saveQueue, stage]);
+  }, [captionState, markers, pins, qaMode, saveQueue, stage]);
 
   // Closing or hiding the tab must not drop the last edits.
   useEffect(() => {
@@ -1096,7 +1318,7 @@ function WorkspaceApp({
         saveQueue.cancel();
         if (stage === 'live') teardownLiveMedia();
         // A recap still being written keeps going and lands in its own project.
-        recapAbortRef.current = null;
+        recapAbortRef.current = recapRunsRef.current.get(row.id) ?? null;
         setActiveProject(row);
         const restoredChat = Array.isArray(row.cocreator.chat) ? row.cocreator.chat : [];
         setCoCreatorChat(restoredChat);
@@ -1105,8 +1327,11 @@ function WorkspaceApp({
           text: turn.text,
         }));
         setPins(row.session.pins as PinnedFrame[]);
+        setMarkers(readMarkers(row.session.markers));
         setTakeaways(row.session.takeaways);
-        setRecapLoading(false);
+        setSessionTranscript(row.session.transcript ?? []);
+        setSpeakerNames(row.session.speakerNames ?? {});
+        setRecapLoading(recapAbortRef.current !== null);
         setRecapError(null);
         setElapsedSec(row.session.durationSec);
         elapsedSecRef.current = row.session.durationSec;
@@ -1119,9 +1344,35 @@ function WorkspaceApp({
     [saveQueue, stage, teardownLiveMedia, transitionToStage],
   );
 
+  // Rebuild the recap of the project on screen from its transcript as edited.
   const handleRetryRecap = useCallback(() => {
-    if (lastRecapInputRef.current) void runRecapGeneration(lastRecapInputRef.current);
+    void runRecapGeneration({
+      projectId: projectIdRef.current,
+      focus: getFocusMode(activeProjectRef.current?.session.focus ?? focusRef.current).id,
+      transcript: sessionTranscriptRef.current,
+      speakerNames: speakerNamesRef.current,
+    });
   }, [runRecapGeneration]);
+
+  const handleTranscriptChange = useCallback(
+    (transcript: TranscriptEntry[]) => {
+      const projectId = projectIdRef.current;
+      sessionTranscriptRef.current = transcript;
+      setSessionTranscript(transcript);
+      void saveQueue.run(() => persistProjectSession(projectId, { transcript }));
+    },
+    [persistProjectSession, saveQueue],
+  );
+
+  const handleSpeakerNamesChange = useCallback(
+    (names: SpeakerNames) => {
+      const projectId = projectIdRef.current;
+      speakerNamesRef.current = names;
+      setSpeakerNames(names);
+      void saveQueue.run(() => persistProjectSession(projectId, { speakerNames: names }));
+    },
+    [persistProjectSession, saveQueue],
+  );
 
   const handleSaveApiKey = useCallback(
     (key: string) => {
@@ -1317,6 +1568,17 @@ function WorkspaceApp({
             onShareScreenAndStart={() => void beginLiveSession(true)}
             hasApiKey={hasApiKey}
             onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
+            screenVision={
+              <ScreenVisionStatus
+                language={language}
+                variant="setup"
+                hasApiKey={hasApiKey}
+                enabled={sendScreenEnabled}
+                canShare={screenShareSupported}
+                onEnabledChange={handleSendScreenChange}
+                onAddKey={() => setApiKeyModalOpen(true)}
+              />
+            }
           />
         </main>
       )}
@@ -1349,6 +1611,7 @@ function WorkspaceApp({
           speechInterim={speechInterim}
           speechSupported={speechSupported}
           onSendText={(text) => void sendUserMessage(text)}
+          onFixHeard={qaMode ? undefined : handleFixHeard}
           stageClassName={`app-stage ${stageExiting ? 'app-stage--exiting' : 'app-stage--entering'}`}
           screenStream={screenStream}
           hasScreen={hasScreen}
@@ -1372,6 +1635,20 @@ function WorkspaceApp({
           onSwitchWindow={() => void handleSwitchWindow()}
           onPinFrame={handlePinFrame}
           onEnd={() => void handleEndSession()}
+          markButton={
+            <MarkMomentButton language={language} count={markers.length} onMark={handleMarkMoment} />
+          }
+          screenVision={
+            <ScreenVisionStatus
+              language={language}
+              variant="live"
+              hasApiKey={hasApiKey}
+              enabled={sendScreenEnabled}
+              sending={partnerThinking && screenAttached}
+              onEnabledChange={handleSendScreenChange}
+              onAddKey={() => setApiKeyModalOpen(true)}
+            />
+          }
         />
       )}
 
@@ -1390,8 +1667,15 @@ function WorkspaceApp({
             recapError={recapError}
             onRetryRecap={handleRetryRecap}
             onNewSession={() => void handleNewSession()}
+            projectId={activeProject?.id ?? null}
+            spokenLanguage={activeProject?.language}
+            transcript={sessionTranscript}
+            speakerNames={speakerNames}
+            onTranscriptChange={handleTranscriptChange}
+            onSpeakerNamesChange={handleSpeakerNamesChange}
             hasApiKey={hasApiKey}
             onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
+            markers={markers}
           />
         </main>
       )}
@@ -1409,6 +1693,8 @@ function WorkspaceApp({
           initialState={panelSeed.state}
           onProjectState={handleProjectState}
           onOpenProject={handlePanelOpenProject}
+          briefProposal={briefProposal?.scope === panelSeed.key ? briefProposal : null}
+          onBriefProposalDone={clearBriefProposal}
         />
       </div>
 

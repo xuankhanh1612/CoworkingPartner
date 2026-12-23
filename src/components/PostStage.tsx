@@ -9,6 +9,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { TranslationCatalog } from '../lib/avatarI18n.ts';
 import { FREE_AI_LABEL } from '../lib/freeAi.ts';
+import type { TranscriptEntry } from '../lib/captions.js';
 import { sanitizeHttpUrl, type GroundingSource } from '../lib/grounding.js';
 import { formatMessage, getTranslations } from '../lib/i18n.js';
 import type { LanguageCode } from '../lib/languages.js';
@@ -18,9 +19,15 @@ import {
   formatRecapMeta,
   type PinnedFrame,
 } from '../lib/recapMarkdown.js';
+import type { SpeakerNames } from '../lib/projectsDb.ts';
+import { appendTranscriptMarkdown, fileSlug, resolveSpeakerNames } from '../lib/transcriptExport.ts';
+import { getTranscriptStrings } from '../lib/transcriptI18n.ts';
 import { CropMarks } from './CropMarks.tsx';
 import { CheckIcon, CloseIcon, CopyIcon, CoWorkingIcon, DownloadIcon, KeyIcon } from './Icons.tsx';
 import { LanguageToggle } from './LanguageToggle.tsx';
+import { TranscriptSection } from './TranscriptSection.tsx';
+import type { SessionMarker } from '../lib/sessionTimeline.ts';
+import { SessionTimeline } from './SessionTimeline.tsx';
 
 export interface PostStageProps {
   t: TranslationCatalog;
@@ -37,6 +44,14 @@ export interface PostStageProps {
   onNewSession: () => void;
   hasApiKey: boolean;
   onOpenApiKeyModal: () => void;
+  /** Project on screen; switching it resets the transcript editor. */
+  projectId?: string | null;
+  spokenLanguage?: string;
+  transcript: TranscriptEntry[];
+  speakerNames: SpeakerNames;
+  onTranscriptChange: (transcript: TranscriptEntry[]) => void;
+  onSpeakerNamesChange: (names: SpeakerNames) => void;
+  markers: SessionMarker[];
 }
 
 export function PostStage({
@@ -54,8 +69,17 @@ export function PostStage({
   onNewSession,
   hasApiKey,
   onOpenApiKeyModal,
+  projectId,
+  spokenLanguage,
+  transcript,
+  speakerNames,
+  onTranscriptChange,
+  onSpeakerNamesChange,
+  markers,
 }: PostStageProps) {
   const base = getTranslations(language);
+  const defaultNames = { you: t.you, gemini: t.gemini };
+  const names = resolveSpeakerNames(speakerNames, defaultNames);
   const [copied, setCopied] = useState(false);
   const [activePin, setActivePin] = useState<PinnedFrame | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -88,6 +112,7 @@ export function PostStage({
     sources: safeSources,
     pins,
     language,
+    speakerNames,
   });
 
   const handleCopyTakeaways = async () => {
@@ -118,11 +143,13 @@ export function PostStage({
   };
 
   const handleDownloadNotes = () => {
-    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const strings = getTranscriptStrings(language);
+    const notes = appendTranscriptMarkdown(markdown, transcript, names, strings);
+    const blob = new Blob([notes], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `coworking-recap-${focusLabel.toLowerCase()}.md`;
+    link.download = `coworking-recap-${fileSlug(focusLabel)}.md`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -196,6 +223,16 @@ export function PostStage({
           </span>
         </div>
 
+        <SessionTimeline
+          language={language}
+          durationSec={durationSec}
+          transcript={transcript}
+          pins={pins}
+          markers={markers}
+        />
+
+        <div className="post-divider" />
+
         <div className="post-section">
           <h2 className="post-section-heading">{t.savedSnapshots}</h2>
           {pins.length === 0 ? (
@@ -230,7 +267,7 @@ export function PostStage({
                               : 'pin-speaker pin-speaker--you'
                           }
                         >
-                          {cap.speaker === 'gemini' ? t.gemini : t.you}
+                          {names[cap.speaker]}
                         </span>
                         <span className="pin-caption-text">{cap.text}</span>
                       </p>
@@ -313,6 +350,22 @@ export function PostStage({
 
         <div className="post-divider" />
 
+        <TranscriptSection
+          key={projectId ?? 'unsaved'}
+          language={language}
+          spokenLanguage={spokenLanguage}
+          transcript={transcript}
+          speakerNames={speakerNames}
+          defaultNames={defaultNames}
+          fileLabel={focusLabel}
+          recapLoading={recapLoading}
+          onTranscriptChange={onTranscriptChange}
+          onSpeakerNamesChange={onSpeakerNamesChange}
+          onRegenerateRecap={onRetryRecap}
+        />
+
+        <div className="post-divider" />
+
         <div className="post-actions">
           <button type="button" className="btn-primary" onClick={onNewSession}>
             {t.newSession}
@@ -355,7 +408,7 @@ export function PostStage({
                           : 'pin-speaker pin-speaker--you'
                       }
                     >
-                      {cap.speaker === 'gemini' ? t.gemini : t.you}
+                      {names[cap.speaker]}
                     </span>
                     <span className="pin-caption-text">{cap.text}</span>
                   </p>

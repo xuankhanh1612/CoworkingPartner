@@ -159,6 +159,8 @@ export interface TranslationCatalog {
   voiceOn: string;
   startSession: string;
   messagePlaceholder: string;
+  fixHeard: string;
+  fixHeardSend: string;
   send: string;
   listening: string;
   thinking: string;
@@ -375,6 +377,8 @@ const EXTRAS_EN: AvatarExtras = {
   voiceOn: 'Voice on',
   startSession: 'Start conversation',
   messagePlaceholder: 'Type a message or speak into your mic…',
+  fixHeard: 'Fix this',
+  fixHeardSend: 'Send again',
   send: 'Send',
   listening: 'Listening…',
   thinking: 'Thinking…',
@@ -501,6 +505,8 @@ const EXTRAS_VI: AvatarExtras = {
   voiceOn: 'Giọng đọc bật',
   startSession: 'Bắt đầu trò chuyện',
   messagePlaceholder: 'Nhập tin nhắn hoặc nói qua micro…',
+  fixHeard: 'Sửa câu này',
+  fixHeardSend: 'Gửi lại',
   send: 'Gửi',
   listening: 'Đang nghe…',
   thinking: 'Đang nghĩ…',
@@ -627,6 +633,8 @@ const EXTRAS_JA: AvatarExtras = {
   voiceOn: '読み上げオン',
   startSession: 'セッション開始',
   messagePlaceholder: 'メッセージを入力、またはマイクで話す…',
+  fixHeard: 'この文を直す',
+  fixHeardSend: '送り直す',
   send: '送信',
   listening: '聞き取り中…',
   thinking: '考え中…',

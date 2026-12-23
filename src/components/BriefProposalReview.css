@@ -1,0 +1,131 @@
+/* Brief change proposed by Miko: before/after card, undo line, floating pointer. */
+.brief-proposal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--accent-line);
+  border-radius: var(--radius);
+  background-color: var(--surface);
+}
+
+.brief-proposal-title {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 500;
+}
+
+.brief-proposal-hint {
+  margin: 0;
+  font-size: var(--fs-sm);
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.brief-proposal-hint--warn {
+  color: var(--warning);
+}
+
+.brief-proposal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+
+.brief-proposal-col {
+  min-width: 0;
+}
+
+.brief-proposal-label {
+  margin-bottom: var(--s-1);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.brief-proposal-text {
+  max-height: 40dvh;
+  overflow-y: auto;
+  padding: var(--s-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background-color: var(--surface-well);
+  font-size: var(--fs-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.brief-proposal-text:focus-visible,
+.brief-proposal:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.brief-proposal-text del {
+  color: var(--text-muted);
+}
+
+.brief-proposal-text ins {
+  background-color: var(--accent-tint-strong);
+  color: var(--accent-hi);
+  text-decoration: none;
+}
+
+.brief-proposal-actions,
+.brief-proposal-applied {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.brief-proposal-applied {
+  font-size: var(--fs-sm);
+  color: var(--text-secondary);
+}
+
+.brief-proposal-status:empty {
+  display: none;
+}
+
+.brief-proposal-notice {
+  position: fixed;
+  inset-inline: 0;
+  /* Just below the sticky header, clear of the composer and the control dock. */
+  top: 84px;
+  z-index: var(--z-dropdown);
+  display: flex;
+  justify-content: center;
+  padding-inline: var(--space-md);
+  pointer-events: none;
+}
+
+.brief-proposal-notice > .cc-btn {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+  pointer-events: auto;
+  background-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.brief-proposal-notice > .cc-btn:hover:not(:disabled) {
+  background-color: var(--accent-hi);
+  color: var(--accent-ink);
+}
+
+@media (max-width: 40rem) {
+  .brief-proposal-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .brief-proposal-text {
+    max-height: 30dvh;
+  }
+
+  .brief-proposal-actions > .cc-btn,
+  .brief-proposal-applied > .cc-btn {
+    min-height: 40px;
+  }
+}

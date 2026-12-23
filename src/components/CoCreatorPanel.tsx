@@ -34,6 +34,8 @@ import { getCoCreatorStrings } from '../lib/coCreatorI18n.ts';
 import type { LanguageCode } from '../lib/languages.js';
 import type { CoCreatorProjectState } from '../lib/projectsDb.ts';
 import type { ProjectsController } from '../hooks/useProjects.ts';
+import type { BriefProposal, BriefSnapshot } from '../lib/briefProposal.ts';
+import { BriefProposalReview } from './BriefProposalReview.tsx';
 import { GamePortalPanel } from './GamePortalPanel.tsx';
 
 /** What is happening in the conversation above right now. */
@@ -68,6 +70,9 @@ export interface CoCreatorPanelProps {
   onProjectState?: (state: CoCreatorProjectState) => void;
   /** Open a stored project (App loads its recap and Co-Creator state). */
   onOpenProject?: (id: string) => void;
+  /** Brief change Miko suggested for this workspace, waiting for the user. */
+  briefProposal?: BriefProposal | null;
+  onBriefProposalDone?: () => void;
 }
 
 type ToolTab = 'clarify' | 'graph' | 'attributes';
@@ -94,6 +99,8 @@ export const CoCreatorPanel = memo(function CoCreatorPanel({
   initialState = null,
   onProjectState,
   onOpenProject,
+  briefProposal = null,
+  onBriefProposalDone,
 }: CoCreatorPanelProps) {
   const strings = useMemo(() => getCoCreatorStrings(language), [language]);
   const projectStrings = strings.projects;
@@ -269,6 +276,17 @@ export const CoCreatorPanel = memo(function CoCreatorPanel({
     const starter = JSON.stringify(buildLocalBeliefState(prompt, mode, language));
     setBelief((prev) =>
       JSON.stringify(prev) === starter ? buildLocalBeliefState(next, mode, language) : prev,
+    );
+  };
+
+  /** Take back an applied proposal; attributes and answers added since are kept. */
+  const restoreBrief = (before: BriefSnapshot, applied: string) => {
+    setPromptTouched(before.promptTouched);
+    setPrompt(before.prompt);
+    setRefinedDraft((prev) => prev ?? before.refinedPrompt);
+    const starter = JSON.stringify(buildLocalBeliefState(applied, mode, language));
+    setBelief((prev) =>
+      JSON.stringify(prev) === starter ? buildLocalBeliefState(before.prompt, mode, language) : prev,
     );
   };
 
@@ -628,6 +646,14 @@ export const CoCreatorPanel = memo(function CoCreatorPanel({
             value={prompt}
             placeholder={strings.briefPlaceholder}
             onChange={(e) => editBrief(e.target.value)}
+          />
+          <BriefProposalReview
+            language={language}
+            proposal={briefProposal}
+            current={{ mode, prompt, promptTouched, refinedPrompt: refinedDraft }}
+            onApply={editBrief}
+            onRestore={restoreBrief}
+            onDone={() => onBriefProposalDone?.()}
           />
           <div className="cc-brief-actions">
             <button
