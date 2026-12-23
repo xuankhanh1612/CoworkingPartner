@@ -17,7 +17,7 @@ const SEPARATOR = ' | ';
 const MIN_LINE_CHARS = 40;
 const LONG_LINE_CHARS = 500;
 
-function shorten(text: string, max: number): string {
+export function shorten(text: string, max: number): string {
   if (text.length <= max) return text;
   // Keep both ends: conclusions tend to come last.
   const tail = Math.floor((max - 3) * 0.4);
@@ -87,6 +87,34 @@ export function splitIntoParts(lines: string[], partChars: number, maxParts = RE
   return parts.filter((part) => part.length > 0);
 }
 
+/** What the AI answers when a session or a part holds nothing to report. */
+export const RECAP_NOTHING = 'NONE';
+
+export function saysNothing(raw: string): boolean {
+  return /^[\s"'`*.[(]*none[\s"'`*.\])]*$/i.test(raw);
+}
+
+/** Pictures are decoration: read as content they make the AI invent a topic. */
+export function stripEmoji(text: string): string {
+  return text
+    .replace(/[0-9#*]\uFE0F?\u20E3/g, ' ')
+    .replace(/[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Modifier}\u200D\uFE0F]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Guesses about the user and remarks on the mood of the chat are not takeaways. */
+const NOT_A_TAKEAWAY = [
+  /^(?:có thể|có lẽ|có vẻ|dường như|hình như)(?: là| như)? (?:người dùng|bạn ấy|họ)(?=\s)/iu,
+  /^người dùng (?:có thể|có lẽ|có vẻ|dường như|hình như)(?=\s)/iu,
+  /(?:trò chuyện|hội thoại|trao đổi) (?:đã |đang )?(?:diễn ra|mang (?:tính|không khí))(?=\s)/iu,
+  /^(?:perhaps|maybe|possibly|it (?:seems|appears|looks like))\b/i,
+  /^(?:the )?user (?:may|might|could|possibly|probably|seems|appears)\b/i,
+  /^the (?:conversation|chat|discussion|session) (?:was|is|had|has|felt|remained) (?:a |an |very )?(?:friendly|casual|warm|positive|pleasant|relaxed|light)/i,
+  /ユーザーは.*(?:かもしれ|ようです|と思われ)/,
+  /会話は.*(?:和やか|友好的|楽し)/,
+];
+
 export function parseRecapItems(raw: string, max = RECAP_MAX_ITEMS): string[] {
   return raw
     .split(/\s*\|\s*|\r?\n+/)
@@ -97,7 +125,8 @@ export function parseRecapItems(raw: string, max = RECAP_MAX_ITEMS): string[] {
         .replace(/^\s*(?:[-*•–]+(?!\d)|\d{1,2}[.)](?!\d))\s*/, '')
         .trim(),
     )
-    .filter((line) => line.length >= 4 && !line.startsWith('http'))
+    .filter((line) => line.length >= 4 && !line.startsWith('http') && !saysNothing(line))
+    .filter((line) => !NOT_A_TAKEAWAY.some((pattern) => pattern.test(line)))
     .slice(0, max);
 }
 
@@ -131,13 +160,18 @@ export interface WholeRecapOptions {
   /** Instructions for a session (or combined notes) and for one part of it. */
   finalSystem: string;
   partSystem: string;
+  /** Starts every line of the user, whose words come first in fallbacks. */
+  userPrefix?: string;
   ask: (system: string, lines: string[]) => Promise<string>;
   signal?: AbortSignal;
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>;
   now?: () => number;
 }
 
-/** Null when the AI gave nothing usable, so the caller can fall back. */
+/**
+ * Null when the AI gave nothing usable, so the caller can fall back; an empty
+ * list when it read everything and found nothing to report.
+ */
 export async function recapWholeSession(options: WholeRecapOptions): Promise<string[] | null> {
   const { lines, partChars, finalSystem, partSystem, ask, signal } = options;
   const wait = options.wait ?? sleep;
@@ -145,7 +179,9 @@ export async function recapWholeSession(options: WholeRecapOptions): Promise<str
   const parts = splitIntoParts(lines, partChars);
   if (parts.length === 0) return null;
   if (parts.length === 1) {
-    const items = parseRecapItems(await ask(finalSystem, parts[0]));
+    const raw = await ask(finalSystem, parts[0]);
+    if (saysNothing(raw)) return [];
+    const items = parseRecapItems(raw);
     return items.length > 0 ? items : null;
   }
 
@@ -154,19 +190,22 @@ export async function recapWholeSession(options: WholeRecapOptions): Promise<str
   let failures = 0;
   let stopped = false;
 
-  const tryAsk = async (system: string, input: string[]): Promise<string[]> => {
-    if (stopped || now() >= deadline) return [];
+  /** Null: no usable answer. Empty: the AI says there is nothing here. */
+  const tryAsk = async (system: string, input: string[]): Promise<string[] | null> => {
+    if (stopped || now() >= deadline) return null;
     try {
-      const items = parseRecapItems(await ask(system, input));
+      const raw = await ask(system, input);
       failures = 0;
-      return items;
+      if (saysNothing(raw)) return [];
+      const items = parseRecapItems(raw);
+      return items.length > 0 ? items : null;
     } catch (error) {
       if (signal?.aborted) throw error;
       const seconds = rateLimitSeconds(error);
       if (seconds !== null) {
         if (waited || seconds > RECAP_MAX_WAIT_SEC || now() + seconds * 1000 >= deadline) {
           stopped = true;
-          return [];
+          return null;
         }
         waited = true;
         await wait(seconds * 1000, signal);
@@ -174,7 +213,7 @@ export async function recapWholeSession(options: WholeRecapOptions): Promise<str
       }
       failures++;
       if (failures >= 2) stopped = true;
-      return [];
+      return null;
     }
   };
 
@@ -182,16 +221,18 @@ export async function recapWholeSession(options: WholeRecapOptions): Promise<str
   let answered = 0;
   for (const part of parts) {
     const items = await tryAsk(partSystem, part);
-    if (items.length > 0) answered++;
-    notes.push(items.length > 0 ? items : localNotes(part));
+    if (items) answered++;
+    const kept = items ?? localNotes(part, options.userPrefix);
+    if (kept.length > 0) notes.push(kept);
   }
   if (answered === 0) return null;
+  if (notes.length === 0) return [];
 
   const combined = await tryAsk(
     finalSystem,
     notes.map((items, i) => `(${i + 1}/${notes.length}) ${items.join('; ')}`),
   );
-  if (combined.length > 0) return combined;
+  if (combined) return combined;
 
   // Combining failed: one note from every part first, then the spare room.
   const quota = notes.map(() => 1);
@@ -206,7 +247,9 @@ export async function recapWholeSession(options: WholeRecapOptions): Promise<str
 }
 
 /** Stand-in for a part the AI did not summarize: its most substantial line. */
-function localNotes(part: string[]): string[] {
-  const longest = part.reduce((best, line) => (line.length > best.length ? line : best), part[0]);
+function localNotes(part: string[], userPrefix = ''): string[] {
+  const own = part.filter((line) => line.startsWith(userPrefix));
+  const from = own.length > 0 ? own : part;
+  const longest = from.reduce((best, line) => (line.length > best.length ? line : best), from[0]);
   return [shorten(longest, 180)];
 }

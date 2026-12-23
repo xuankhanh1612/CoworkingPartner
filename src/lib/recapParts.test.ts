@@ -9,6 +9,7 @@ import {
   recapWholeSession,
   splitIntoParts,
   splitLongLine,
+  stripEmoji,
 } from './recapParts.ts';
 
 const manyLines = (count: number, size = 80) =>
@@ -146,5 +147,55 @@ test('generateFreeRecap reads the whole session and falls back across all of it'
   online = false;
   const local = await generateFreeRecap(params);
   assert.match(local[0], /câu số 0 .*câu số 118 /);
-  assert.match(local[local.length - 1], /câu số 119 /);
+  assert.match(local[local.length - 1], /^Miko gợi ý: câu số 119 /);
+});
+
+test('guesses, mood remarks and emoji are dropped, real points stay', () => {
+  assert.deepEqual(
+    parseRecapItems(
+      'Có thể người dùng đang tìm kiếm phản hồi | Cuộc trò chuyện diễn ra thân thiện | Có thể đổi nền sang xanh',
+    ),
+    ['Có thể đổi nền sang xanh'],
+  );
+  assert.deepEqual(parseRecapItems('The user might be testing | The conversation was friendly | Use 16px'), ['Use 16px']);
+  assert.equal(stripEmoji('Chào 👋🏽 bạn 👨‍👩‍👧 1️⃣ số 16 ❤️ 🇻🇳!'), 'Chào bạn số 16 !');
+});
+
+test('the recap prompt is grounded in the user and never mentions the mode', async (t) => {
+  const systems: string[] = [];
+  const prompts: string[] = [];
+  let answer = 'Lan muốn trồng cà chua';
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const parsed = new URL(url);
+    systems.push(parsed.searchParams.get('system') ?? '');
+    prompts.push(decodeURIComponent(parsed.pathname));
+    return new Response(answer);
+  });
+  const entry = (id: number, speaker: 'you' | 'gemini', text: string) => ({ id, speaker, text, timestampSec: id });
+  const params = {
+    focus: 'design' as const,
+    language: 'vi' as const,
+    speakerNames: { you: 'Lan' },
+    transcript: [
+      entry(1, 'gemini', 'Chào bạn! Bạn đang chỉnh bố cục nào?'),
+      entry(2, 'you', 'mình muốn trồng cà chua 🍅'),
+      entry(3, 'gemini', '😊 Thử chậu lớn nhé!'),
+    ],
+  };
+  assert.deepEqual(await generateFreeRecap(params), ['Lan muốn trồng cà chua']);
+  assert.equal(prompts[0], '/Lan: mình muốn trồng cà chua | Miko: Thử chậu lớn nhé!');
+  assert.doesNotMatch(systems[0], /design|thiết kế/i);
+  assert.match(systems[0], /"Lan" là người dùng/);
+
+  answer = 'NONE';
+  assert.deepEqual(await generateFreeRecap(params), ['Phiên này chưa có nội dung rõ ràng để tổng kết.']);
+  // Only guesses came back: show what was really said instead.
+  answer = 'Có thể người dùng đang thử nghiệm';
+  assert.deepEqual(await generateFreeRecap(params), [
+    'Chủ đề đã trao đổi: mình muốn trồng cà chua',
+    'Miko gợi ý: Thử chậu lớn nhé!',
+  ]);
+  const before = prompts.length;
+  assert.match((await generateFreeRecap({ ...params, transcript: params.transcript.slice(0, 1) }))[0], /chưa có nội dung/);
+  assert.equal(prompts.length, before, 'nothing said, nothing asked');
 });

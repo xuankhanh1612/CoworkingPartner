@@ -14,7 +14,15 @@ import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './languag
 import { screenPromptLine, withVisibleScreen, type Screenshot } from './screenVision.ts';
 import type { FocusId } from './voices.js';
 import type { SpeakerNames } from './projectsDb.ts';
-import { fitLines, pickEvenly, recapWholeSession, splitLongLine } from './recapParts.ts';
+import {
+  fitLines,
+  pickEvenly,
+  RECAP_NOTHING,
+  recapWholeSession,
+  shorten,
+  splitLongLine,
+  stripEmoji,
+} from './recapParts.ts';
 
 export const FREE_AI_ENDPOINT = 'https://text.pollinations.ai';
 export const FREE_AI_MODEL = 'openai-fast';
@@ -448,10 +456,11 @@ function buildLocalFallbackTakeaways(
     items.push(`${label}: ${pickEvenly(userLines, 3).join(' · ')}`);
   }
 
+  // Miko's ideas are labelled, so they never read as the user's decisions.
+  const suggested = code === 'ja' ? 'Mikoの提案' : code === 'vi' ? 'Miko gợi ý' : 'Miko suggested';
   // Spread over the session, so a long one is not reduced to its last minutes.
-  for (const s of pickEvenly(partnerLines, 3)) {
-    if (items.length >= 5) break;
-    items.push(s.length > 180 ? `${s.slice(0, 177)}…` : s);
+  for (const line of pickEvenly(partnerLines, 2)) {
+    items.push(`${suggested}: ${shorten(line, 180)}`);
   }
   return items;
 }
@@ -461,36 +470,63 @@ const FREE_RECAP_CHARS = 1600;
 const KEY_RECAP_CHARS = 7500;
 
 export async function generateFreeRecap(params: {
-  focus: FocusId;
+  /** Kept for callers; the mode is not a topic, so it never reaches the AI. */
+  focus?: FocusId;
   language: LanguageCode;
   transcript: TranscriptEntry[];
   speakerNames?: SpeakerNames;
   signal?: AbortSignal;
 }): Promise<string[]> {
-  const { focus, language, transcript, speakerNames, signal } = params;
-  if (transcript.length === 0) return [];
+  const { language, speakerNames, signal } = params;
+  if (params.transcript.length === 0) return [];
 
   const code = normalizeLanguage(language);
   const lang = getLanguageInfo(code);
+  const nothing =
+    code === 'ja'
+      ? 'このセッションには、まとめられるはっきりした内容がありませんでした。'
+      : code === 'vi'
+        ? 'Phiên này chưa có nội dung rõ ràng để tổng kết.'
+        : 'This session had no clear content to summarize.';
+
+  const spoken = params.transcript
+    .map((entry) => ({ ...entry, text: stripEmoji(entry.text) }))
+    .filter((entry) => /[\p{L}\p{N}]/u.test(entry.text));
+  // Miko's greeting names the chosen mode, not anything the user brought up.
+  const firstUser = spoken.findIndex((entry) => entry.speaker === 'you');
+  if (firstUser < 0) return [nothing];
+  const transcript = spoken.slice(firstUser);
+
+  const custom = speakerNames?.you !== speakerNames?.gemini ? speakerNames : undefined;
+  const user = custom?.you || 'User';
+  const partner = custom?.gemini || 'Miko';
+  const crowded =
+    transcript.reduce((sum, entry) => sum + entry.text.length + 10, 0) > FREE_RECAP_CHARS;
   const lines = transcript.flatMap((entry) =>
-    splitLongLine(
-      entry.speaker === 'you' ? speakerNames?.you || 'User' : speakerNames?.gemini || 'Miko',
-      entry.text,
-    ),
+    entry.speaker === 'you'
+      ? splitLongLine(user, entry.text)
+      : // When room is short it goes to the user's own words.
+        splitLongLine(partner, crowded ? shorten(entry.text, 200) : entry.text),
   );
 
+  const rules =
+    code === 'ja'
+      ? `「${user}」は利用者、「${partner}」はAIです。会話に実際に出てきた内容だけを書き、利用者の発言を優先してください。AIの提案は利用者の決定として書かず、必要なら「${partner}の提案」と明記してください。推測(「かもしれない」など)や会話の雰囲気の説明は禁止です。内容が少なければ1つだけでも構いません。はっきりした内容がなければ ${RECAP_NOTHING} とだけ出力してください。`
+      : code === 'vi'
+        ? `"${user}" là người dùng, "${partner}" là AI. Chỉ ghi điều thật sự có trong lời thoại, ưu tiên lời của người dùng. Đề xuất của AI không phải quyết định của người dùng; nếu cần nêu thì ghi rõ "${partner} gợi ý". Không suy đoán (như "có thể người dùng..."), không tả không khí hay cách trò chuyện. Ít nội dung thì chỉ ghi 1 ý, không thêm cho đủ. Nếu không có nội dung rõ ràng, chỉ trả lời ${RECAP_NOTHING}.`
+        : `"${user}" is the user, "${partner}" is the AI. Write only what was actually said, putting the user's words first. AI suggestions are not user decisions; if one matters, write "${partner} suggested". Never guess ("the user may be...") and never describe the mood or style of the chat. If there is little content, one point is enough; do not pad. If there is no clear content, answer only ${RECAP_NOTHING}.`;
   const finalSystem =
     code === 'ja'
-      ? `コワーキングのまとめ役です(${focus})。会話から重要なポイントを3〜5個の短い文にまとめ、改行(|)で区切って出力してください。記号は使わないでください。(1/4)のような番号は会話の順番で、最初から最後まで偏りなく含めてください。`
+      ? `会話のまとめ役です。重要なポイントを最大5個の短い文にまとめ、" | "で区切って出力してください。記号は使わないでください。(1/4)のような番号は会話の順番です。最初から最後まで偏りなく扱い、番号は書かないでください。${rules}`
       : code === 'vi'
-        ? `Bạn tóm tắt phiên làm việc (${focus}). Xuất ra 3 đến 5 ý chính ngắn gọn bằng tiếng Việt, phân tách bằng dấu " | ". Không dùng markdown hay dấu đầu dòng. Số như (1/4) là thứ tự các phần của phiên; hãy lấy ý đều từ đầu đến cuối và không ghi lại số đó.`
-        : `You summarize co-working sessions (${focus}) in ${lang.englishName} (${lang.nativeName}). Output 3 to 5 concise key takeaways separated by " | ". No bullets or markdown. Numbers like (1/4) give the order of the session parts: cover them from start to end and do not repeat the numbers.`;
+        ? `Bạn tóm tắt lời thoại của một phiên. Xuất ra tối đa 5 ý chính ngắn gọn bằng tiếng Việt, phân tách bằng dấu " | ". Không dùng markdown hay dấu đầu dòng. Số như (1/4) là thứ tự các phần của phiên: lấy ý đều từ đầu đến cuối và không ghi lại số đó. ${rules}`
+        : `You summarize the transcript of a session in ${lang.englishName} (${lang.nativeName}). Output at most 5 concise key takeaways separated by " | ". No bullets or markdown. Numbers like (1/4) give the order of the session parts: cover them from start to end and do not repeat the numbers. ${rules}`;
   const partSystem =
     code === 'ja'
-      ? `長い会話の一部です(${focus})。この部分の重要な点を2〜3個の短い文にまとめ、" | "で区切って出力してください。記号は使わないでください。`
+      ? `長い会話の一部です。この部分の重要な点を最大3個の短い文にまとめ、" | "で区切って出力してください。記号は使わないでください。${rules}`
       : code === 'vi'
-        ? `Đây là một phần của phiên làm việc dài (${focus}). Ghi lại 2 đến 3 ý quan trọng của phần này bằng tiếng Việt, mỗi ý một câu ngắn, phân tách bằng dấu " | ". Không dùng markdown.`
-        : `This is one part of a long co-working session (${focus}). Write its 2 to 3 most important points in ${lang.englishName} (${lang.nativeName}), one short sentence each, separated by " | ". No markdown.`;
+        ? `Đây là một phần lời thoại của một phiên dài. Ghi lại tối đa 3 ý quan trọng của phần này bằng tiếng Việt, mỗi ý một câu ngắn, phân tách bằng dấu " | ". Không dùng markdown. ${rules}`
+        : `This is one part of the transcript of a long session. Write at most 3 of its most important points in ${lang.englishName} (${lang.nativeName}), one short sentence each, separated by " | ". No markdown. ${rules}`;
 
   let apiKey = getUserApiKey();
   try {
@@ -499,7 +535,7 @@ export async function generateFreeRecap(params: {
       if (apiKey) {
         try {
           const prompt = fitLines(input, KEY_RECAP_CHARS);
-          return await generateGeminiText({ apiKey, prompt, system, signal });
+          return await generateGeminiText({ apiKey, prompt, system, signal, temperature: 0.2 });
         } catch (err) {
           if (signal?.aborted) throw err;
           // Do not spend a failing key call on every remaining part.
@@ -516,10 +552,11 @@ export async function generateFreeRecap(params: {
       partChars: apiKey ? KEY_RECAP_CHARS : FREE_RECAP_CHARS,
       finalSystem,
       partSystem,
+      userPrefix: `${user}: `,
       ask,
       signal,
     });
-    if (items) return items;
+    if (items) return items.length > 0 ? items : [nothing];
   } catch {
     // Fall through to deterministic transcript summary so recap never fails.
   }
