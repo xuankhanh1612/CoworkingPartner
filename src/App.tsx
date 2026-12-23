@@ -1188,6 +1188,8 @@ function WorkspaceApp({
     // panel stays mounted below the recap so work can continue on the project.
     void saveQueue.flush();
     const projectId = await saveQueue.run(async () => {
+      // Its project may have been deleted mid-session: the ending needs a row to go to.
+      if (!activeProjectRef.current) await saveProjectRef.current();
       const id = projectIdRef.current;
       liveProjectIdRef.current = null;
       await persistProjectSession(id, {
