@@ -12,6 +12,8 @@ import {
   buildLocalBeliefState,
   buildLocalClarifications,
   buildLocalRefinedPrompt,
+  carryClarificationAnswers,
+  hasUserTurn,
   formatLiveConversationForBrief,
   evaluateB2bPricing,
   evaluateVoodooGate,
@@ -174,4 +176,42 @@ test('shared partner context surfaces brief, answers and advice for Miko', () =>
     '',
   );
   assert.equal(buildCoCreatorPartnerContext(null, 'en'), '');
+});
+
+test('answers survive a new question list in another language or length', () => {
+  const vi = buildLocalClarifications('image', 'medium', 'vi');
+  vi[0] = { ...vi[0], answer: vi[0].options[1] };
+  vi[1] = { ...vi[1], answer: 'tự nhập' };
+  const en = buildLocalClarifications('image', 'high', 'en');
+  const carried = carryClarificationAnswers(vi, en);
+  assert.equal(carried.length, 4);
+  assert.equal(carried[0].question, en[0].question);
+  assert.equal(carried[0].answer, en[0].options[1], 'picked option is translated');
+  assert.equal(carried[1].answer, 'tự nhập', 'typed answer is kept verbatim');
+  assert.equal(carried[2].answer, undefined);
+
+  const fromAi = [{ id: 'q1', question: 'AI?', options: ['a'], answer: 'a' }];
+  assert.equal(carryClarificationAnswers(fromAi, en), fromAi, 'answered AI questions stay');
+  assert.equal(carryClarificationAnswers([{ id: 'q1', question: 'AI?', options: [] }], en), en);
+});
+
+test('a brief that follows the chat keeps the newest turns within its budget', () => {
+  const turns = Array.from({ length: 12 }, (_, i) => ({
+    role: 'user' as const,
+    text: `turn-${i} ${'x'.repeat(200)}`,
+  }));
+  const brief = formatLiveConversationForBrief(turns, 'en');
+  assert.ok(brief.length < 1300);
+  assert.ok(brief.includes('turn-11'));
+  assert.equal(brief.includes('turn-0 '), false);
+  assert.equal(hasUserTurn([{ role: 'assistant', text: 'Hi' }]), false);
+  assert.equal(hasUserTurn(turns), true);
+});
+
+test('attributes added by hand reach Miko, generated ones do not', () => {
+  const belief = buildLocalBeliefState('Poster', 'image', 'en');
+  const state = { mode: 'image' as const, prompt: 'Poster', promptTouched: false, belief };
+  assert.equal(buildCoCreatorPartnerContext(state, 'en'), '');
+  belief.entities[1].attributes.push({ name: 'Palette', value: 'teal', byUser: true });
+  assert.match(buildCoCreatorPartnerContext(state, 'en'), /Tone & Style \/ Palette: teal/);
 });

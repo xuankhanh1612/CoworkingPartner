@@ -32,6 +32,8 @@ export const CO_CREATOR_HISTORY_KEY = 'coworking-cocreator-history-v1';
 export interface BeliefAttribute {
   name: string;
   value: string;
+  /** Added by hand in the panel, so Miko must be told about it. */
+  byUser?: boolean;
 }
 
 export interface BeliefEntity {
@@ -130,6 +132,8 @@ export interface CoCreatorHistoryEntry {
 
 /** One turn of the live conversation with Miko, mirrored into the Co-Creator. */
 export interface CoCreatorChatTurn {
+  /** Stable list key; missing on turns stored by earlier versions. */
+  id?: string;
   role: 'user' | 'assistant';
   text: string;
 }
@@ -140,6 +144,7 @@ export interface CoCreatorContextState {
   prompt: string;
   promptTouched?: boolean;
   refinedPrompt?: string | null;
+  belief?: BeliefState | null;
   clarifications?: ClarificationItem[];
   advice?: AdviceCard | null;
 }
@@ -282,7 +287,7 @@ export function appendCoCreatorChatTurn(
 ): CoCreatorChatTurn[] {
   const text = sanitizeNoCryptoText(turn.text || '').trim().slice(0, 600);
   if (!text) return turns;
-  return [...turns, { role: turn.role, text }].slice(-limit);
+  return [...turns, { ...(turn.id ? { id: turn.id } : null), role: turn.role, text }].slice(-limit);
 }
 
 /** Compact transcript of the live conversation handed to the Co-Creator AI calls. */
@@ -297,10 +302,20 @@ export function buildLiveConversationContext(
     .join(' | ');
 }
 
-/** Format the live conversation as an editable brief so it can seed the Co-Creator. */
+/** The brief can follow the conversation only once the user has said something. */
+export function hasUserTurn(turns: CoCreatorChatTurn[]): boolean {
+  return turns.some((turn) => turn?.role === 'user' && Boolean(turn.text?.trim()));
+}
+
+/**
+ * Format the live conversation as an editable brief so it can seed the
+ * Co-Creator. Oldest lines drop first beyond `maxChars`: the free AI endpoint
+ * truncates long prompts from the end, which would lose the newest turns.
+ */
 export function formatLiveConversationForBrief(
   turns: CoCreatorChatTurn[],
   language: LanguageCode,
+  maxChars = 1200,
 ): string {
   const heading = localizedLabel(
     language,
@@ -316,13 +331,43 @@ export function formatLiveConversationForBrief(
       const who = turn.role === 'user' ? youLabel : 'Miko';
       return `- ${who}: ${sanitizeNoCryptoText(turn.text).trim().slice(0, 280)}`;
     });
+  while (lines.length > 1 && lines.join('\n').length > maxChars) lines.shift();
   return lines.length > 0 ? `${heading}:\n${lines.join('\n')}` : '';
 }
 
 /**
+ * Swap in a freshly built question list (new language or question count)
+ * without losing what the user already answered. Answers picked from the
+ * options move to the same option of the new list. Answered questions that the
+ * new list does not know (AI generated) are kept as they are.
+ */
+export function carryClarificationAnswers(
+  current: ClarificationItem[],
+  next: ClarificationItem[],
+): ClarificationItem[] {
+  const handled = current.filter((q) => q.answer || q.skipped);
+  if (handled.length === 0) return next;
+  const byId = new Map(handled.map((q) => [q.id, q]));
+  if (!next.some((q) => byId.has(q.id))) return current;
+  return next.map((q) => {
+    const old = byId.get(q.id);
+    if (!old) return q;
+    const picked = old.answer ? old.options.indexOf(old.answer) : -1;
+    const answer = picked >= 0 ? (q.options[picked] ?? old.answer) : old.answer;
+    return {
+      ...q,
+      ...(answer ? { answer } : null),
+      ...(old.skipped !== undefined ? { skipped: old.skipped } : null),
+    };
+  });
+}
+
+/**
  * Context block appended to Miko's system prompt and shared with the
- * Co-Creator: the active brief, refined draft, answered clarifications and
- * the latest advice card. Empty when nothing meaningful has been produced yet.
+ * Co-Creator: the active brief, refined draft, attributes added to the belief
+ * graph, answered clarifications and the latest advice card. A brief that only
+ * follows the conversation is left out, since Miko already has those turns.
+ * Empty when nothing meaningful has been produced yet.
  */
 export function buildCoCreatorPartnerContext(
   state: CoCreatorContextState | null | undefined,
@@ -338,6 +383,16 @@ export function buildCoCreatorPartnerContext(
   }
   if (state.refinedPrompt) {
     parts.push(`Refined brief: ${sanitizeNoCryptoText(state.refinedPrompt).trim().slice(0, 600)}`);
+  }
+  const notes = (state.belief?.entities ?? [])
+    .flatMap((entity) =>
+      entity.attributes
+        .filter((attr) => attr.byUser)
+        .map((attr) => `${entity.name} / ${attr.name}: ${attr.value}`),
+    )
+    .slice(-6);
+  if (notes.length > 0) {
+    parts.push(`Details added by the user: ${sanitizeNoCryptoText(notes.join('; ')).slice(0, 400)}`);
   }
   const answers = (state.clarifications ?? [])
     .filter((q) => !q.skipped && q.answer && q.answer.trim().length > 0)

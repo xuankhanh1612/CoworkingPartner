@@ -35,6 +35,7 @@ export interface CoCreatorStrings {
   syncHint: string;
   syncChatBadge: (count: number) => string;
   syncFromChatBtn: string;
+  syncFollowTag: string;
   chatEmptyHint: string;
   syncYouLabel: string;
   modes: {
@@ -161,9 +162,10 @@ const VI_STRINGS: CoCreatorStrings = {
   sendToPartnerBtn: 'Gửi tới Miko AI',
   syncTitle: 'Đồng bộ với cuộc trò chuyện trực tiếp',
   syncHint:
-    'Miko ở trên đọc cùng brief, câu trả lời và tư vấn này; các lượt trò chuyện ở trên cũng được đưa vào phân tích và tư vấn bên dưới.',
+    'Miko ở trên đọc cùng brief, câu trả lời và tư vấn này. Cuộc trò chuyện tự cập nhật brief bên dưới cho đến khi bạn tự sửa brief.',
   syncChatBadge: (count: number) => `${count} lượt trò chuyện đã đồng bộ`,
-  syncFromChatBtn: 'Đưa cuộc trò chuyện vào Brief',
+  syncFromChatBtn: 'Cho Brief theo cuộc trò chuyện',
+  syncFollowTag: 'Đang tự cập nhật từ cuộc trò chuyện',
   chatEmptyHint:
     'Chưa có lượt trò chuyện nào. Hãy nhắn cho Miko ở phía trên — nội dung sẽ tự đồng bộ xuống đây.',
   syncYouLabel: 'Bạn',
@@ -308,9 +310,10 @@ const JA_STRINGS: CoCreatorStrings = {
   sendToPartnerBtn: 'Miko AIへ送信',
   syncTitle: 'ライブ会話と同期',
   syncHint:
-    '上のミコは同じブリーフ・回答・アドバイスを共有し、上の会話も下の分析と提案に取り込まれます。',
+    '上のミコは同じブリーフ・回答・アドバイスを共有します。ブリーフは手動で編集するまで会話に合わせて自動更新されます。',
   syncChatBadge: (count: number) => `${count} 件の会話を同期済み`,
-  syncFromChatBtn: '会話をブリーフに取り込む',
+  syncFromChatBtn: 'ブリーフを会話に合わせる',
+  syncFollowTag: '会話から自動更新中',
   chatEmptyHint: '会話はまだありません。上でミコに話しかけると自動的にここへ同期されます。',
   syncYouLabel: 'あなた',
   modes: {
@@ -454,9 +457,10 @@ const EN_STRINGS: CoCreatorStrings = {
   sendToPartnerBtn: 'Send to Miko AI',
   syncTitle: 'Synced with the live conversation',
   syncHint:
-    'Miko above reads the same brief, answers and advice, and the live conversation flows into the analysis and advice below.',
+    'Miko above reads the same brief, answers and advice. The conversation keeps the brief below up to date until you edit it yourself.',
   syncChatBadge: (count: number) => `${count} chat turns synced`,
-  syncFromChatBtn: 'Use conversation as brief',
+  syncFromChatBtn: 'Let brief follow conversation',
+  syncFollowTag: 'Updating from the conversation',
   chatEmptyHint: 'No conversation yet. Message Miko above and it will sync down here automatically.',
   syncYouLabel: 'You',
   modes: {

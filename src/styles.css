@@ -3687,9 +3687,8 @@ input {
 
 }
 
-.cocreator-live-host {
+.cocreator-host {
   width: 100%;
-  padding: 0 var(--s-5) var(--s-7);
   display: flex;
   justify-content: center;
 }
@@ -4741,10 +4740,6 @@ input {
     margin: var(--s-4) auto var(--s-6);
   }
 
-  .cocreator-live-host {
-    padding: 0 var(--s-3) var(--s-6);
-  }
-
   .cocreator-card {
     padding: var(--s-4);
     border-radius: var(--radius);
@@ -4824,7 +4819,7 @@ input {
 .stage-live,
 .stage-post,
 .cocreator-section,
-.cocreator-live-host > * {
+.cocreator-host > * {
   max-width: var(--measure);
 }
 
@@ -5607,8 +5602,12 @@ input {
 }
 
 /* Co-creator panel: flat wells under a hairline, no boxed cards */
-.cocreator-live-host {
-  padding: 0 var(--gutter) var(--s-7);
+.cocreator-host {
+  padding: 0 var(--gutter);
+}
+
+.cocreator-host--live {
+  padding-bottom: var(--s-7);
 }
 
 .cocreator-card {
@@ -6161,8 +6160,19 @@ input {
   color: var(--text-muted);
 }
 
-.cc-sync-badge {
+.cc-sync-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
   margin-inline-start: auto;
+}
+
+.cc-brief-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
 }
 
 .cc-sync-hint,
@@ -6180,10 +6190,15 @@ input {
   color: var(--text-muted);
 }
 
+/* Fixed height: replies arriving from the conversation scroll inside the strip
+   instead of pushing the brief away from under the user's cursor. */
 .cc-sync-chat {
   list-style: none;
   margin: 0;
   padding: 0;
+  height: 8.5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
@@ -6191,6 +6206,7 @@ input {
 }
 
 .cc-sync-turn {
+  flex: 0 0 auto;
   display: flex;
   gap: var(--s-2);
   min-width: 0;
@@ -6218,6 +6234,10 @@ input {
 
 .cc-sync-turn--assistant .cc-sync-text {
   color: var(--text-secondary);
+}
+
+.cc-sync-turn--pending {
+  opacity: 0.65;
 }
 
 .cc-sync-actions {
@@ -6429,8 +6449,8 @@ input {
     padding: 0 var(--gutter);
   }
 
-  .cocreator-live-host {
-    padding: 0 var(--gutter) var(--s-6);
+  .cocreator-host--live {
+    padding-bottom: var(--s-6);
   }
 
   .setup-split {
@@ -6540,8 +6560,8 @@ input {
     gap: var(--space-md);
   }
 
-  .cocreator-live-host {
-    padding: 0 var(--gutter) var(--space-lg);
+  .cocreator-host--live {
+    padding-bottom: var(--space-lg);
   }
 
   .setup-toolbar {
@@ -6864,11 +6884,8 @@ input {
 }
 
 /* Saved projects: the Co-Creator stays mounted below the post-session recap */
-.cocreator-post-host {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  padding: var(--space-lg) 0 var(--s-7);
+.cocreator-host--post {
+  padding-block: var(--space-lg) var(--s-7);
 }
 
 .cc-btn--danger {
