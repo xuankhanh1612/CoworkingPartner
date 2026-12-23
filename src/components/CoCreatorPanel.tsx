@@ -6,16 +6,18 @@
 // Zero AI API key (free Gemini Nano / Pollinations / local structured fallback).
 // Strictly NO cryptocurrency and NO Solana tab.
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CO_CREATOR_MODES,
   analyzePromptWithFreeAi,
   buildLiveConversationContext,
   buildLocalBeliefState,
   buildLocalClarifications,
+  carryClarificationAnswers,
   formatLiveConversationForBrief,
   generateFreeCoCreatorAdvice,
   getDefaultPrompt,
+  hasUserTurn,
   loadCoCreatorHistory,
   refineBriefWithFreeAi,
   sanitizeNoCryptoText,
@@ -34,9 +36,13 @@ import type { CoCreatorProjectState } from '../lib/projectsDb.ts';
 import type { ProjectsController } from '../hooks/useProjects.ts';
 import { GamePortalPanel } from './GamePortalPanel.tsx';
 
-export interface CoCreatorRestore {
-  key: string;
-  state: CoCreatorProjectState;
+/** What is happening in the conversation above right now. */
+export interface LiveSyncStatus {
+  /** Words being recognised, before they become a chat turn. */
+  interim: string;
+  thinking: boolean;
+  /** Localized status (listening, thinking, speaking), or null when idle. */
+  label: string | null;
 }
 
 export interface CoCreatorPanelProps {
@@ -50,9 +56,13 @@ export interface CoCreatorPanelProps {
   projectId?: string | null;
   /** Human name of the bound project, shown as the saved-state tag. */
   projectName?: string | null;
-  /** Restored Co-Creator state to hydrate when a stored project is opened. */
-  restore?: CoCreatorRestore | null;
-  /** Working state of the bound project, read ONCE when this panel mounts. */
+  /** Live status of the conversation above; null outside a session. */
+  liveStatus?: LiveSyncStatus | null;
+  /**
+   * Working state of the bound project, read ONCE when this panel mounts. App
+   * keeps one panel mounted across setup, live and recap, and changes its
+   * `key` to load another project or start clean.
+   */
   initialState?: CoCreatorProjectState | null;
   /** Latest working state, emitted so the bound project row can persist it. */
   onProjectState?: (state: CoCreatorProjectState) => void;
@@ -61,6 +71,8 @@ export interface CoCreatorPanelProps {
 }
 
 type ToolTab = 'clarify' | 'graph' | 'attributes';
+
+const EMPTY_CHAT: CoCreatorChatTurn[] = [];
 
 const NODE_POSITIONS = [
   { x: 165, y: 62 },
@@ -71,14 +83,14 @@ const NODE_POSITIONS = [
   { x: 300, y: 238 },
 ];
 
-export function CoCreatorPanel({
+export const CoCreatorPanel = memo(function CoCreatorPanel({
   language,
   onSendToPartner,
   chatTurns,
   projects = null,
   projectId = null,
   projectName = null,
-  restore = null,
+  liveStatus = null,
   initialState = null,
   onProjectState,
   onOpenProject,
@@ -87,13 +99,7 @@ export function CoCreatorPanel({
   const projectStrings = strings.projects;
   const durableStorage = Boolean(projects?.available);
 
-  // Chat turns arrive from App (live conversation). When the panel mounts onto
-  // a stored project without the prop, fall back to the project's saved chat.
-  const bootChatRef = useRef<CoCreatorChatTurn[] | null>(chatTurns ?? initialState?.chat ?? null);
-
-  // A panel mounted onto an existing project boots straight from its state so
-  // the language/mode sync below never resets the project's brief.
-  const bootRef = useRef<CoCreatorProjectState | null>(initialState ?? restore?.state ?? null);
+  const bootRef = useRef<CoCreatorProjectState | null>(initialState);
   const boot = bootRef.current;
 
   const [mode, setMode] = useState<CoCreatorMode>(boot?.mode ?? 'image');
@@ -126,8 +132,21 @@ export function CoCreatorPanel({
   const [history, setHistory] = useState<CoCreatorHistoryEntry[]>(() =>
     boot ? boot.history : durableStorage ? [] : loadCoCreatorHistory(),
   );
-  const syncedChat: CoCreatorChatTurn[] = chatTurns ?? bootChatRef.current ?? [];
-  const liveContext = useMemo(() => buildLiveConversationContext(syncedChat), [syncedChat]);
+  const syncedChat = chatTurns ?? boot?.chat ?? EMPTY_CHAT;
+  // Until the user writes a brief of their own, the brief follows the conversation.
+  const canFollowChat = useMemo(() => hasUserTurn(syncedChat), [syncedChat]);
+  const followingChat = canFollowChat && !promptTouched;
+  const autoBrief = useMemo(
+    () =>
+      (canFollowChat ? formatLiveConversationForBrief(syncedChat, language) : '') ||
+      getDefaultPrompt(mode, language),
+    [canFollowChat, language, mode, syncedChat],
+  );
+  // A following brief already is the conversation, so it is not sent twice.
+  const liveContext = useMemo(
+    () => (followingChat ? '' : buildLiveConversationContext(syncedChat)),
+    [followingChat, syncedChat],
+  );
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -135,36 +154,14 @@ export function CoCreatorPanel({
   const reviewDialogRef = useRef<HTMLDialogElement | null>(null);
   const historyDialogRef = useRef<HTMLDialogElement | null>(null);
   const projectsDialogRef = useRef<HTMLDialogElement | null>(null);
-  const restoredKeyRef = useRef<string | null>(restore?.key ?? null);
+  const chatListRef = useRef<HTMLUListElement | null>(null);
+  const chatPinnedRef = useRef(true);
+  // Bumped when the workspace changes subject, so late AI results are dropped.
+  const subjectRef = useRef(0);
 
   const persistHistory = (next: CoCreatorHistoryEntry[]) => {
     if (!durableStorage) saveCoCreatorHistory(next);
   };
-
-  const applyState = (state: CoCreatorProjectState) => {
-    setMode(state.mode);
-    setProactiveness(state.proactiveness);
-    setPromptTouched(state.promptTouched);
-    setPrompt(state.prompt);
-    setRefinedDraft(state.refinedPrompt);
-    if (state.belief) {
-      setBelief(state.belief);
-      setSelectedNodeId(state.belief.entities[0]?.id ?? '');
-    }
-    setClarifications(state.clarifications);
-    setActiveQIndex(state.activeQuestionIndex);
-    setAdvice(state.advice);
-    setHistory(state.history);
-    if (state.chat?.length) bootChatRef.current = state.chat;
-  };
-
-  // Hydrate from a stored project when App opens one.
-  useEffect(() => {
-    if (!restore || restoredKeyRef.current === restore.key) return;
-    restoredKeyRef.current = restore.key;
-    applyState(restore.state);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [restore]);
 
   // Emit the working state so the bound project row keeps it. The callback is
   // read through a ref so a parent re-render never re-triggers a save.
@@ -198,18 +195,36 @@ export function CoCreatorPanel({
     syncedChat,
   ]);
 
-  // Sync starter prompt & local graph when switching language if user hasn't typed custom text.
+  // While the brief is automatic, keep it on the conversation (or the localized
+  // starter). Analysis, added attributes and answers are never thrown away here.
+  const autoBasisRef = useRef({ language, mode, proactiveness });
   useEffect(() => {
-    if (!promptTouched) {
-      const nextPrompt = getDefaultPrompt(mode, language);
-      setPrompt(nextPrompt);
-      const nextBelief = buildLocalBeliefState(nextPrompt, mode, language);
-      setBelief(nextBelief);
-      setSelectedNodeId(nextBelief.entities[0]?.id ?? '');
-      setClarifications(buildLocalClarifications(mode, proactiveness, language));
-      setActiveQIndex(0);
+    const basis = autoBasisRef.current;
+    autoBasisRef.current = { language, mode, proactiveness };
+    if (promptTouched) return;
+    if (prompt !== autoBrief) {
+      const starter = JSON.stringify(buildLocalBeliefState(prompt, basis.mode, basis.language));
+      setPrompt(autoBrief);
+      setBelief((prev) =>
+        JSON.stringify(prev) === starter ? buildLocalBeliefState(autoBrief, mode, language) : prev,
+      );
     }
-  }, [language, mode, proactiveness, promptTouched]);
+    if (
+      basis.language !== language ||
+      basis.mode !== mode ||
+      basis.proactiveness !== proactiveness
+    ) {
+      const next = buildLocalClarifications(mode, proactiveness, language);
+      setClarifications((prev) => carryClarificationAnswers(prev, next));
+      setActiveQIndex((i) => Math.min(i, next.length - 1));
+    }
+  }, [autoBrief, language, mode, proactiveness, prompt, promptTouched]);
+
+  // Follow the newest turn inside the strip unless the user scrolled back.
+  useEffect(() => {
+    const list = chatListRef.current;
+    if (list && chatPinnedRef.current) list.scrollTop = list.scrollHeight;
+  }, [syncedChat, liveStatus]);
 
   useEffect(() => {
     const dialog = reviewDialogRef.current;
@@ -245,10 +260,24 @@ export function CoCreatorPanel({
     });
   };
 
+  /** A brief written by hand stops following the chat and outdates the refined draft. */
+  const editBrief = (next: string) => {
+    setPromptTouched(true);
+    setPrompt(next);
+    setRefinedDraft((prev) => (prev === next ? prev : null));
+    // A graph nobody analysed or edited yet keeps describing the current brief.
+    const starter = JSON.stringify(buildLocalBeliefState(prompt, mode, language));
+    setBelief((prev) =>
+      JSON.stringify(prev) === starter ? buildLocalBeliefState(next, mode, language) : prev,
+    );
+  };
+
   const handleModeChange = (nextMode: CoCreatorMode) => {
+    subjectRef.current += 1;
     setMode(nextMode);
     setPromptTouched(false);
-    const nextPrompt = getDefaultPrompt(nextMode, language);
+    setRefinedDraft(null);
+    const nextPrompt = canFollowChat ? autoBrief : getDefaultPrompt(nextMode, language);
     setPrompt(nextPrompt);
     const nextBelief = buildLocalBeliefState(nextPrompt, nextMode, language);
     setBelief(nextBelief);
@@ -262,6 +291,7 @@ export function CoCreatorPanel({
     const clean = sanitizeNoCryptoText(prompt);
     if (!clean || analyzing) return;
     setAnalyzing(true);
+    const subject = subjectRef.current;
     try {
       const result = await analyzePromptWithFreeAi({
         prompt: clean,
@@ -270,6 +300,7 @@ export function CoCreatorPanel({
         language,
         liveContext,
       });
+      if (subject !== subjectRef.current) return;
       setBelief(result.belief);
       setSelectedNodeId(result.belief.entities[0]?.id ?? '');
       setClarifications(result.clarifications);
@@ -292,6 +323,7 @@ export function CoCreatorPanel({
     const clean = sanitizeNoCryptoText(prompt);
     if (!clean || refining) return;
     setRefining(true);
+    const subject = subjectRef.current;
     try {
       const result = await refineBriefWithFreeAi({
         prompt: clean,
@@ -301,6 +333,7 @@ export function CoCreatorPanel({
         language,
         liveContext,
       });
+      if (subject !== subjectRef.current) return;
       setRefinedDraft(result.text);
       setReviewOpen(true);
       recordHistory({
@@ -320,6 +353,7 @@ export function CoCreatorPanel({
     const clean = sanitizeNoCryptoText(prompt);
     if (!clean || advising) return;
     setAdvising(true);
+    const subject = subjectRef.current;
     try {
       const nextAdvice = await generateFreeCoCreatorAdvice({
         prompt: clean,
@@ -329,6 +363,7 @@ export function CoCreatorPanel({
         language,
         liveContext,
       });
+      if (subject !== subjectRef.current) return;
       setAdvice(nextAdvice);
       recordHistory({
         mode,
@@ -378,7 +413,7 @@ export function CoCreatorPanel({
       ...prev,
       entities: prev.entities.map((e) =>
         e.id === selectedEntity.id
-          ? { ...e, attributes: [...e.attributes, { name, value }] }
+          ? { ...e, attributes: [...e.attributes, { name, value, byUser: true }] }
           : e,
       ),
     }));
@@ -415,20 +450,15 @@ export function CoCreatorPanel({
     URL.revokeObjectURL(url);
   };
 
-  const handleSendCurrentBrief = () => {
-    if (!onSendToPartner) return;
-    const payload = refinedDraft || advice?.summary || sanitizeNoCryptoText(prompt);
-    if (!payload) return;
-    onSendToPartner(payload);
-  };
+  // A brief that mirrors the chat is not sent back: Miko already has those turns.
+  const partnerPayload =
+    refinedDraft || (followingChat ? (advice?.summary ?? '') : sanitizeNoCryptoText(prompt));
 
   const handleUseChatAsBrief = () => {
-    const fromChat = formatLiveConversationForBrief(syncedChat, language);
-    if (!fromChat) return;
-    const clean = sanitizeNoCryptoText(fromChat);
-    setPromptTouched(true);
-    setPrompt(clean);
-    const nextBelief = buildLocalBeliefState(clean, mode, language);
+    setPromptTouched(false);
+    setRefinedDraft(null);
+    setPrompt(autoBrief);
+    const nextBelief = buildLocalBeliefState(autoBrief, mode, language);
     setBelief(nextBelief);
     setSelectedNodeId(nextBelief.entities[0]?.id ?? '');
     setAdvice(null);
@@ -476,7 +506,8 @@ export function CoCreatorPanel({
               <button
                 type="button"
                 className="cc-btn cc-btn--accent"
-                onClick={handleSendCurrentBrief}
+                disabled={!partnerPayload || Boolean(liveStatus?.thinking)}
+                onClick={() => onSendToPartner(partnerPayload)}
               >
                 {strings.sendToPartnerBtn}
               </button>
@@ -488,34 +519,60 @@ export function CoCreatorPanel({
           <div className="cc-sync-strip" role="note" aria-label={strings.syncTitle}>
             <div className="cc-sync-head">
               <span className="cc-sync-title">{strings.syncTitle}</span>
-              {syncedChat.length > 0 && (
-                <span className="cc-sync-badge cc-status-tag cc-status-tag--ok">
-                  {strings.syncChatBadge(syncedChat.length)}
-                </span>
-              )}
+              <span className="cc-sync-tags">
+                {liveStatus?.label && <span className="cc-status-tag">{liveStatus.label}</span>}
+                {syncedChat.length > 0 && (
+                  <span className="cc-status-tag cc-status-tag--ok">
+                    {strings.syncChatBadge(syncedChat.length)}
+                  </span>
+                )}
+              </span>
             </div>
             <p className="cc-sync-hint">{strings.syncHint}</p>
-            {syncedChat.length > 0 ? (
+            {syncedChat.length > 0 || liveStatus?.interim ? (
               <>
-                <ul className="cc-sync-chat">
-                  {syncedChat.slice(-3).map((turn, idx) => (
-                    <li key={idx} className={`cc-sync-turn cc-sync-turn--${turn.role}`}>
+                <ul
+                  ref={chatListRef}
+                  className="cc-sync-chat"
+                  tabIndex={0}
+                  aria-label={strings.syncTitle}
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    chatPinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+                  }}
+                >
+                  {syncedChat.map((turn, idx) => (
+                    <li key={turn.id ?? idx} className={`cc-sync-turn cc-sync-turn--${turn.role}`}>
                       <span className="cc-sync-who">
                         {turn.role === 'user' ? strings.syncYouLabel : 'Miko'}
                       </span>
                       <span className="cc-sync-text">{turn.text}</span>
                     </li>
                   ))}
+                  {liveStatus?.interim && (
+                    <li className="cc-sync-turn cc-sync-turn--user cc-sync-turn--pending">
+                      <span className="cc-sync-who">{strings.syncYouLabel}</span>
+                      <span className="cc-sync-text">{liveStatus.interim}</span>
+                    </li>
+                  )}
+                  {liveStatus?.thinking && (
+                    <li className="cc-sync-turn cc-sync-turn--assistant cc-sync-turn--pending">
+                      <span className="cc-sync-who">Miko</span>
+                      <span className="cc-sync-text">{liveStatus.label}</span>
+                    </li>
+                  )}
                 </ul>
-                <div className="cc-sync-actions">
-                  <button
-                    type="button"
-                    className="cc-btn cc-btn--xs"
-                    onClick={handleUseChatAsBrief}
-                  >
-                    {strings.syncFromChatBtn}
-                  </button>
-                </div>
+                {canFollowChat && promptTouched && (
+                  <div className="cc-sync-actions">
+                    <button
+                      type="button"
+                      className="cc-btn cc-btn--xs"
+                      onClick={handleUseChatAsBrief}
+                    >
+                      {strings.syncFromChatBtn}
+                    </button>
+                  </div>
+                )}
               </>
             ) : (
               <p className="cc-sync-empty">{strings.chatEmptyHint}</p>
@@ -556,19 +613,21 @@ export function CoCreatorPanel({
         </div>
 
         <div className="cc-brief-box">
-          <label className="cc-brief-label" htmlFor="cocreator-brief-input">
-            {strings.briefLabel}
-          </label>
+          <div className="cc-brief-head">
+            <label className="cc-brief-label" htmlFor="cocreator-brief-input">
+              {strings.briefLabel}
+            </label>
+            {followingChat && (
+              <span className="cc-status-tag cc-status-tag--ok">{strings.syncFollowTag}</span>
+            )}
+          </div>
           <textarea
             id="cocreator-brief-input"
             className="cc-textarea"
             rows={3}
             value={prompt}
             placeholder={strings.briefPlaceholder}
-            onChange={(e) => {
-              setPromptTouched(true);
-              setPrompt(e.target.value);
-            }}
+            onChange={(e) => editBrief(e.target.value)}
           />
           <div className="cc-brief-actions">
             <button
@@ -895,10 +954,7 @@ export function CoCreatorPanel({
         {mode === 'game-portal' && (
           <GamePortalPanel
             strings={strings.ops}
-            onApplyToPrompt={(snippet) => {
-              setPromptTouched(true);
-              setPrompt((prev) => `${prev.trim()}\n${snippet}`);
-            }}
+            onApplyToPrompt={(snippet) => editBrief(`${prompt.trim()}\n${snippet}`)}
           />
         )}
       </div>
@@ -933,10 +989,7 @@ export function CoCreatorPanel({
             type="button"
             className="cc-btn cc-btn--accent"
             onClick={() => {
-              if (refinedDraft) {
-                setPromptTouched(true);
-                setPrompt(refinedDraft);
-              }
+              if (refinedDraft) editBrief(refinedDraft);
               setReviewOpen(false);
             }}
           >
@@ -994,6 +1047,7 @@ export function CoCreatorPanel({
                     type="button"
                     className="cc-btn cc-btn--xs cc-btn--accent"
                     onClick={() => {
+                      subjectRef.current += 1;
                       setMode(item.mode);
                       setPromptTouched(true);
                       setPrompt(item.prompt);
@@ -1147,4 +1201,4 @@ export function CoCreatorPanel({
       </dialog>
     </section>
   );
-}
+});

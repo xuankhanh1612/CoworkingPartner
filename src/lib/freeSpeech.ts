@@ -376,6 +376,8 @@ export class FreeSpeechRecognizer {
     };
 
     rec.onend = () => {
+      // Words that never became final are gone; do not leave them on screen.
+      this.onInterim('');
       if (!this.wantListening) {
         this.onState(false);
         return;

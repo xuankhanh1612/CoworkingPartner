@@ -22,10 +22,7 @@ import {
 import { UserVoiceLevelCapture } from './avatar/media.ts';
 import { ApiKeyModal } from './components/ApiKeyModal.tsx';
 import type { AvatarStudioConfig } from './components/AvatarStudio.tsx';
-import {
-  CoCreatorPanel,
-  type CoCreatorRestore,
-} from './components/CoCreatorPanel.tsx';
+import { CoCreatorPanel, type LiveSyncStatus } from './components/CoCreatorPanel.tsx';
 import { CoWorkingIcon } from './components/Icons.tsx';
 import { LanguageToggle } from './components/LanguageToggle.tsx';
 import { LiveStage } from './components/LiveStage.tsx';
@@ -72,9 +69,9 @@ import {
   type ProjectPin,
   type ProjectRecord,
 } from './lib/projectsDb.ts';
+import { createSaveQueue, hasGeneratedName, hasProjectChanges } from './lib/projectSync.ts';
 import { useProjects } from './hooks/useProjects.ts';
 import { useUserApiKey } from './hooks/useUserApiKey.ts';
-import type { GroundingSource } from './lib/grounding.js';
 import { formatClock, type PinnedFrame } from './lib/recapMarkdown.js';
 import {
   DEFAULT_FOCUS,
@@ -95,6 +92,8 @@ import {
 type Stage = 'setup' | 'live' | 'post';
 
 interface RecapInput {
+  /** The project this recap belongs to, even if another one is opened meanwhile. */
+  projectId: string;
   focus: FocusId;
   transcript: TranscriptEntry[];
 }
@@ -309,6 +308,8 @@ function WorkspaceApp({
     if (qaMode === 'live') return buildQaPins().slice(0, 2);
     return [];
   });
+  const pinsRef = useRef(pins);
+  pinsRef.current = pins;
   const [takeaways, setTakeaways] = useState<string[]>(() =>
     qaMode === 'post' ? QA_TAKEAWAYS : [],
   );
@@ -320,15 +321,22 @@ function WorkspaceApp({
   const projects = useProjects();
   const createProjectRow = projects.createProject;
   const projectsOwnerId = projects.ownerId;
-  const projectsRef = useRef(projects);
-  projectsRef.current = projects;
   const [activeProject, setActiveProject] = useState<ProjectRecord | null>(null);
   const activeProjectRef = useRef<ProjectRecord | null>(null);
   activeProjectRef.current = activeProject;
   const cocreatorStateRef = useRef<CoCreatorProjectState | null>(null);
-  const [cocreatorRestore, setCocreatorRestore] = useState<CoCreatorRestore | null>(null);
+  // One Co-Creator panel stays mounted across setup, live and recap, so nothing
+  // typed, answered or still being generated is lost between them. A new `key`
+  // loads another project or starts clean.
+  const [panelSeed, setPanelSeed] = useState<{ key: number; state: CoCreatorProjectState | null }>({
+    key: 0,
+    state: null,
+  });
   const projectIdRef = useRef<string>(createEphemeralProjectId());
-  const transcriptRef = useRef<TranscriptEntry[]>([]);
+  // Set while a session is live: its transcript and snapshots are saved as it runs.
+  const liveProjectIdRef = useRef<string | null>(null);
+  const saveProjectRef = useRef<() => Promise<void>>(async () => {});
+  const [saveQueue] = useState(() => createSaveQueue(() => saveProjectRef.current()));
   const [qaProjects, setQaProjects] = useState<
     Array<{ id: string; name: string; prompt: string; updatedAt: string; endedAt: string | null }>
   >([]);
@@ -356,6 +364,7 @@ function WorkspaceApp({
   const userVoiceRef = useRef<UserVoiceLevelCapture | null>(null);
   if (!userVoiceRef.current) userVoiceRef.current = new UserVoiceLevelCapture();
   const chatHistoryRef = useRef<FreeAiTurn[]>([]);
+  const chatTurnSeqRef = useRef(0);
   // Shared live-conversation thread mirrored into the Co-Creator panel below.
   const [coCreatorChat, setCoCreatorChat] = useState<CoCreatorChatTurn[]>([]);
   const chatAbortRef = useRef<AbortController | null>(null);
@@ -366,6 +375,7 @@ function WorkspaceApp({
   const stageTimerRef = useRef(0);
   const switchTimerRef = useRef(0);
   const cropFlashTimerRef = useRef(0);
+  const greetingTimerRef = useRef(0);
   const recapAbortRef = useRef<AbortController | null>(null);
   const lastRecapInputRef = useRef<RecapInput | null>(null);
   const userSpectrumRef = useRef(new Uint8Array(64));
@@ -382,6 +392,11 @@ function WorkspaceApp({
       speaker.stop();
       speakerRef.current = null;
     };
+  }, []);
+
+  const mirrorChatTurn = useCallback((role: CoCreatorChatTurn['role'], text: string) => {
+    const id = `t-${Date.now()}-${chatTurnSeqRef.current++}`;
+    setCoCreatorChat((prev) => appendCoCreatorChatTurn(prev, { id, role, text }));
   }, []);
 
   const appendPartnerMessage = useCallback(
@@ -402,13 +417,13 @@ function WorkspaceApp({
         ...chatHistoryRef.current.slice(-12),
         { role: 'assistant', text },
       ];
-      setCoCreatorChat((prev) => appendCoCreatorChatTurn(prev, { role: 'assistant', text }));
+      mirrorChatTurn('assistant', text);
       if (voiceReplyRef.current && speakerRef.current) {
         setHasPartnerReplay(true);
         void speakerRef.current.speak(text, languageRef.current);
       }
     },
-    [],
+    [mirrorChatTurn],
   );
 
   const sendUserMessage = useCallback(
@@ -437,7 +452,7 @@ function WorkspaceApp({
         ...chatHistoryRef.current.slice(-12),
         { role: 'user', text },
       ];
-      setCoCreatorChat((prev) => appendCoCreatorChatTurn(prev, { role: 'user', text }));
+      mirrorChatTurn('user', text);
 
       setPartnerThinking(true);
       try {
@@ -482,7 +497,7 @@ function WorkspaceApp({
         }
       }
     },
-    [appendPartnerMessage, removeApiKey],
+    [appendPartnerMessage, mirrorChatTurn, removeApiKey],
   );
 
   const sendUserMessageRef = useRef(sendUserMessage);
@@ -576,6 +591,7 @@ function WorkspaceApp({
     setScreenStream(null);
     window.clearTimeout(switchTimerRef.current);
     window.clearTimeout(cropFlashTimerRef.current);
+    window.clearTimeout(greetingTimerRef.current);
     setCropFlash(false);
     setVideoFading(false);
   }, []);
@@ -625,7 +641,7 @@ function WorkspaceApp({
         try {
           const promoted = await patchProject(draft.id, {
             kind: 'session',
-            name: base.name,
+            name: hasGeneratedName(draft) ? base.name : draft.name,
             endedAt: null,
             status: 'active',
             language: input.language,
@@ -640,6 +656,7 @@ function WorkspaceApp({
           });
           if (promoted) {
             projectIdRef.current = promoted.id;
+            liveProjectIdRef.current = promoted.id;
             setActiveProject(promoted);
             activeProjectRef.current = promoted;
             void projects.refresh();
@@ -659,6 +676,7 @@ function WorkspaceApp({
         cocreator: base.cocreator,
       });
       projectIdRef.current = created?.id ?? base.id;
+      liveProjectIdRef.current = projectIdRef.current;
       const next = created ?? base;
       setActiveProject(next);
       activeProjectRef.current = next;
@@ -697,10 +715,13 @@ function WorkspaceApp({
           setHasScreen(false);
         }
 
+        // Settle a draft that is still being saved, so it becomes this session's
+        // project instead of a duplicate.
+        await saveQueue.flush();
+
         sessionStartMsRef.current = Date.now();
         chatHistoryRef.current = [];
         setCoCreatorChat([]);
-        transcriptRef.current = [];
         setElapsedSec(0);
         setMuted(false);
         mutedRef.current = false;
@@ -729,12 +750,14 @@ function WorkspaceApp({
           }),
           chat: [],
         };
-        const newProject = await createSessionProject({
-          language: languageRef.current,
-          focus: focusRef.current,
-          focusLabel: focusLabelRef.current,
-          cocreator: sessionCocreator,
-        });
+        await saveQueue.run(() =>
+          createSessionProject({
+            language: languageRef.current,
+            focus: focusRef.current,
+            focusLabel: focusLabelRef.current,
+            cocreator: sessionCocreator,
+          }),
+        );
 
         if (isSpeechRecognitionSupported()) {
           recognizerRef.current?.start(languageRef.current);
@@ -751,7 +774,8 @@ function WorkspaceApp({
 
         // Greet immediately — no API key / no setup wait
         const greeting = buildGreetingLine(languageRef.current, focusRef.current);
-        window.setTimeout(() => {
+        window.clearTimeout(greetingTimerRef.current);
+        greetingTimerRef.current = window.setTimeout(() => {
           if (!mountedRef.current) return;
           appendPartnerMessage(greeting.text, greeting.expression);
         }, 260);
@@ -766,6 +790,8 @@ function WorkspaceApp({
       appendPartnerMessage,
       bindScreenTrackEnd,
       createSessionProject,
+      qaMode,
+      saveQueue,
       starting,
       teardownLiveMedia,
       transitionToStage,
@@ -851,66 +877,30 @@ function WorkspaceApp({
     return dataUrl;
   }, [qaMode]);
 
-  const runRecapGeneration = useCallback(async (input: RecapInput) => {
-    recapAbortRef.current?.abort();
-    if (input.transcript.length === 0) {
-      setTakeaways([]);
-      setRecapError(null);
-      setRecapLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    recapAbortRef.current = controller;
-    setTakeaways([]);
-    setRecapError(null);
-    setRecapLoading(true);
-    try {
-      const items = await generateFreeRecap({
-        focus: input.focus,
-        language: languageRef.current,
-        transcript: input.transcript,
-        signal: controller.signal,
-      });
-      if (!mountedRef.current || recapAbortRef.current !== controller) return;
-      setTakeaways(items);
-    } catch {
-      if (!mountedRef.current || controller.signal.aborted) return;
-      setRecapError(getTranslationCatalog(languageRef.current).freeAiErrorHint);
-    } finally {
-      if (mountedRef.current && recapAbortRef.current === controller) {
-        recapAbortRef.current = null;
-        setRecapLoading(false);
-      }
-    }
-  }, []);
-
-  // Persist the current session into its project row (called when the session ends).
+  // Write the end of a session (or its recap) into that session's own project,
+  // which may no longer be the one on screen. Runs inside the save queue.
   const persistProjectSession = useCallback(
-    async (patch: {
-      ended?: boolean;
-      takeaways?: string[];
-      pins?: PinnedFrame[];
-      sources?: GroundingSource[];
-      transcript?: TranscriptEntry[];
-      durationSec?: number;
-    }) => {
-      const id = projectIdRef.current;
-      if (!id) return;
+    async (
+      id: string,
+      patch: {
+        ended?: boolean;
+        takeaways?: string[];
+        pins?: PinnedFrame[];
+        transcript?: TranscriptEntry[];
+        durationSec?: number;
+      },
+    ) => {
       try {
-        const row = activeProjectRef.current?.id === id ? activeProjectRef.current : null;
         const next = await patchProject(id, {
           ...(patch.ended ? { endedAt: new Date().toISOString(), status: 'ended' as const } : null),
           session: {
-            ...(row ? { focus: row.session.focus, focusLabel: row.session.focusLabel } : null),
             ...(patch.durationSec !== undefined ? { durationSec: patch.durationSec } : null),
             ...(patch.takeaways ? { takeaways: patch.takeaways } : null),
             ...(patch.pins ? { pins: toProjectPins(patch.pins) } : null),
-            ...(patch.sources ? { sources: patch.sources } : null),
             ...(patch.transcript ? { transcript: patch.transcript } : null),
           },
-          ...(cocreatorStateRef.current ? { cocreator: cocreatorStateRef.current } : null),
         });
-        if (next) {
+        if (next && activeProjectRef.current?.id === id) {
           setActiveProject(next);
           activeProjectRef.current = next;
         }
@@ -921,6 +911,43 @@ function WorkspaceApp({
     [],
   );
 
+  const runRecapGeneration = useCallback(
+    async (input: RecapInput) => {
+      recapAbortRef.current?.abort();
+      recapAbortRef.current = null;
+      setTakeaways([]);
+      setRecapError(null);
+      if (input.transcript.length === 0) {
+        setRecapLoading(false);
+        return;
+      }
+      const controller = new AbortController();
+      recapAbortRef.current = controller;
+      setRecapLoading(true);
+      const onScreen = () => mountedRef.current && projectIdRef.current === input.projectId;
+      try {
+        const items = await generateFreeRecap({
+          focus: input.focus,
+          language: languageRef.current,
+          transcript: input.transcript,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (onScreen()) setTakeaways(items);
+        void saveQueue.run(() => persistProjectSession(input.projectId, { takeaways: items }));
+      } catch {
+        if (controller.signal.aborted || !onScreen()) return;
+        setRecapError(getTranslationCatalog(languageRef.current).freeAiErrorHint);
+      } finally {
+        if (mountedRef.current && recapAbortRef.current === controller) {
+          recapAbortRef.current = null;
+          setRecapLoading(false);
+        }
+      }
+    },
+    [persistProjectSession, saveQueue],
+  );
+
   const handleEndSession = useCallback(async () => {
     if (qaMode) {
       setTakeaways(QA_TAKEAWAYS);
@@ -929,110 +956,141 @@ function WorkspaceApp({
       transitionToStage('post');
       return;
     }
-    const recapInput: RecapInput = {
-      focus,
-      transcript: getFullTranscript(captionStateRef.current),
-    };
-    lastRecapInputRef.current = recapInput;
-    transcriptRef.current = recapInput.transcript;
+    const transcript = getFullTranscript(captionStateRef.current);
+    const endedPins = pinsRef.current;
+    const durationSec = elapsedSecRef.current;
     teardownLiveMedia();
+    setTakeaways([]);
+    setRecapError(null);
+    setRecapLoading(transcript.length > 0);
     transitionToStage('post');
     // The project row records the ended session right away; the Co-Creator
     // panel stays mounted below the recap so work can continue on the project.
-    void persistProjectSession({
-      ended: true,
-      durationSec: elapsedSecRef.current,
-      pins,
-      transcript: recapInput.transcript,
+    void saveQueue.flush();
+    const projectId = await saveQueue.run(async () => {
+      const id = projectIdRef.current;
+      liveProjectIdRef.current = null;
+      await persistProjectSession(id, { ended: true, durationSec, pins: endedPins, transcript });
+      return id;
     });
+    const recapInput: RecapInput = { projectId, focus: focusRef.current, transcript };
+    lastRecapInputRef.current = recapInput;
     await runRecapGeneration(recapInput);
   }, [
-    elapsedSecRef,
-    focus,
     persistProjectSession,
-    pins,
     qaMode,
     runRecapGeneration,
+    saveQueue,
     teardownLiveMedia,
     transitionToStage,
   ]);
 
-  // Keep the bound project's recap fields updated as the recap arrives.
-  useEffect(() => {
-    if (stage !== 'post' || recapLoading) return;
-    if (qaMode) return;
-    void persistProjectSession({
-      takeaways,
-      durationSec: elapsedSecRef.current,
-      pins,
-      transcript: transcriptRef.current,
-    });
-  }, [elapsedSecRef, persistProjectSession, pins, qaMode, recapLoading, stage, takeaways]);
+  // Save the shared state (Co-Creator workspace plus, during a session, its
+  // transcript and snapshots) into the bound project, creating it when needed.
+  // Only ever called through the save queue.
+  saveProjectRef.current = async () => {
+    const state = cocreatorStateRef.current;
+    if (!state) return;
+    const current = activeProjectRef.current;
+    const isLive =
+      liveProjectIdRef.current !== null && (!current || current.id === liveProjectIdRef.current);
+    const session = isLive
+      ? {
+          durationSec: elapsedSecRef.current,
+          pins: toProjectPins(pinsRef.current),
+          transcript: getFullTranscript(captionStateRef.current),
+        }
+      : null;
+    try {
+      if (current) {
+        if (!hasProjectChanges(current, state, session)) return;
+        const next = await patchProject(current.id, {
+          cocreator: state,
+          ...(session ? { session } : null),
+          ...(current.kind === 'cocreator' && hasGeneratedName(current)
+            ? { name: deriveProjectName(state.prompt, current.name) }
+            : null),
+        });
+        if (next) {
+          setActiveProject(next);
+          activeProjectRef.current = next;
+          void projects.refresh();
+          return;
+        }
+        // The row was deleted (possibly in another tab): keep the work in a new one.
+      }
+      const hasContent = state.promptTouched || state.history.length > 0 || state.chat.length > 0;
+      if (!isLive && !hasContent) return;
+      const created = await createProjectRow({
+        ownerId: projectsOwnerId ?? 'local',
+        kind: isLive ? 'session' : 'cocreator',
+        name: deriveProjectName(state.prompt, isLive ? focusLabelRef.current : 'Co-Creator'),
+        language: languageRef.current,
+        cocreator: state,
+        ...(session
+          ? { session: { focus: focusRef.current, focusLabel: focusLabelRef.current, ...session } }
+          : null),
+      });
+      if (created) {
+        setActiveProject(created);
+        activeProjectRef.current = created;
+        projectIdRef.current = created.id;
+        if (isLive) liveProjectIdRef.current = created.id;
+      }
+    } catch {
+      // Storage blocked: the work stays in memory for this visit.
+    }
+  };
 
-  // Co-Creator working state flows into the project row (debounced).
-  const cocreatorSaveTimerRef = useRef<number>(0);
   const handleProjectState = useCallback(
     (state: CoCreatorProjectState) => {
       cocreatorStateRef.current = state;
-      window.clearTimeout(cocreatorSaveTimerRef.current);
-      cocreatorSaveTimerRef.current = window.setTimeout(async () => {
-        const current = activeProjectRef.current;
-        const hasContent = state.promptTouched || state.history.length > 0 || state.chat.length > 0;
-        if (current) {
-          try {
-            const next = await patchProject(current.id, {
-              cocreator: state,
-              ...(current.kind === 'cocreator'
-                ? { name: deriveProjectName(state.prompt, current.name) }
-                : null),
-            });
-            if (next) {
-              setActiveProject(next);
-              activeProjectRef.current = next;
-            }
-            setCocreatorRestore((prev) => (prev ? { key: prev.key, state } : prev));
-            void projects.refresh();
-          } catch {
-            // Ignore storage errors.
-          }
-          return;
-        }
-        if (!hasContent) return;
-        try {
-          const created = await createProjectRow({
-            ownerId: projectsOwnerId ?? 'local',
-            kind: 'cocreator',
-            name: deriveProjectName(state.prompt, 'Co-Creator'),
-            language: languageRef.current,
-            cocreator: state,
-          });
-          if (created) {
-            setActiveProject(created);
-            activeProjectRef.current = created;
-            projectIdRef.current = created.id;
-          }
-        } catch {
-          // Ignore storage errors.
-        }
-      }, 350);
+      saveQueue.schedule();
     },
-    [createProjectRow, projects, projectsOwnerId],
+    [saveQueue],
   );
 
-  // Open a stored project: restore its recap into the post stage and hydrate
-  // the Co-Creator panel with its working state.
+  // The conversation above lands in the project while the session runs, not only at its end.
+  useEffect(() => {
+    if (stage !== 'live' || qaMode) return;
+    saveQueue.schedule();
+  }, [captionState, pins, qaMode, saveQueue, stage]);
+
+  // Closing or hiding the tab must not drop the last edits.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') void saveQueue.flush();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      void saveQueue.flush();
+    };
+  }, [saveQueue]);
+
+  // Open a stored project: restore its recap into the post stage and load its
+  // working state into the Co-Creator panel.
   const handleOpenProject = useCallback(
     async (id: string) => {
       try {
-        const row = await getProject(id);
+        await saveQueue.flush();
+        const row = await saveQueue.run(async () => {
+          const found = await getProject(id);
+          if (!found) return null;
+          // Switch what gets saved in the same step, so nothing from the
+          // previous project can be written into this one.
+          projectIdRef.current = found.id;
+          activeProjectRef.current = found;
+          cocreatorStateRef.current = found.cocreator;
+          liveProjectIdRef.current = null;
+          return found;
+        });
         if (!row) return;
+        saveQueue.cancel();
         if (stage === 'live') teardownLiveMedia();
-        projectIdRef.current = row.id;
+        // A recap still being written keeps going and lands in its own project.
+        recapAbortRef.current = null;
         setActiveProject(row);
-        activeProjectRef.current = row;
-        // The opened project's own working state becomes the reference before
-        // anything can persist on its behalf.
-        cocreatorStateRef.current = row.cocreator;
         const restoredChat = Array.isArray(row.cocreator.chat) ? row.cocreator.chat : [];
         setCoCreatorChat(restoredChat);
         chatHistoryRef.current = restoredChat.slice(-12).map((turn) => ({
@@ -1045,27 +1103,14 @@ function WorkspaceApp({
         setRecapError(null);
         setElapsedSec(row.session.durationSec);
         elapsedSecRef.current = row.session.durationSec;
-        transcriptRef.current = row.session.transcript;
-        setCocreatorRestore({
-          key: `${row.id}:${row.updatedAt}`,
-          state: row.cocreator,
-        });
+        setPanelSeed((prev) => ({ key: prev.key + 1, state: row.cocreator }));
         if (stage !== 'post') transitionToStage('post');
       } catch {
         // Ignore storage errors.
       }
     },
-    [stage, teardownLiveMedia, transitionToStage],
+    [saveQueue, stage, teardownLiveMedia, transitionToStage],
   );
-
-  // A brand-new session gets a fresh project id; the previous project stays listed.
-  const startFreshProjectId = useCallback(() => {
-    projectIdRef.current = createEphemeralProjectId();
-    setActiveProject(null);
-    activeProjectRef.current = null;
-    chatHistoryRef.current = [];
-    setCoCreatorChat([]);
-  }, []);
 
   const handleRetryRecap = useCallback(() => {
     if (lastRecapInputRef.current) void runRecapGeneration(lastRecapInputRef.current);
@@ -1087,17 +1132,25 @@ function WorkspaceApp({
     removeApiKey();
   }, [removeApiKey]);
 
-  const handleNewSession = useCallback(() => {
-    recapAbortRef.current?.abort();
+  // A brand-new session starts clean; the previous project stays listed.
+  const handleNewSession = useCallback(async () => {
+    await saveQueue.flush();
+    saveQueue.cancel();
     recapAbortRef.current = null;
+    projectIdRef.current = createEphemeralProjectId();
+    activeProjectRef.current = null;
+    cocreatorStateRef.current = null;
+    chatHistoryRef.current = [];
+    setActiveProject(null);
+    setCoCreatorChat([]);
+    setPanelSeed((prev) => ({ key: prev.key + 1, state: null }));
     setPickerCancelled(false);
     setMicBlocked(false);
     setStatusMessage(null);
     setRecapLoading(false);
     setRecapError(null);
-    startFreshProjectId();
     transitionToStage('setup');
-  }, [startFreshProjectId, transitionToStage]);
+  }, [saveQueue, transitionToStage]);
 
   const getUserVoiceLevel = useCallback(() => {
     // While the AI partner is speaking (TTS), never let its audio bleed into the
@@ -1126,10 +1179,37 @@ function WorkspaceApp({
   const openProjectRef = useRef(handleOpenProject);
   openProjectRef.current = handleOpenProject;
 
-  const panelProjects: ProjectsController = useMemo(() => {
-    if (!qaMode) return projects;
-    return {
+  // Renaming or deleting the bound project also updates what is being saved.
+  const managedProjects: ProjectsController = useMemo(
+    () => ({
       ...projects,
+      renameProject: (id, name) =>
+        saveQueue.run(async () => {
+          await projects.renameProject(id, name);
+          const trimmed = name.trim().slice(0, 80);
+          const current = activeProjectRef.current;
+          if (!trimmed || current?.id !== id) return;
+          activeProjectRef.current = { ...current, name: trimmed };
+          setActiveProject(activeProjectRef.current);
+        }),
+      removeProject: (id) => {
+        if (activeProjectRef.current?.id === id) saveQueue.cancel();
+        return saveQueue.run(async () => {
+          await projects.removeProject(id);
+          if (activeProjectRef.current?.id !== id) return;
+          activeProjectRef.current = null;
+          projectIdRef.current = createEphemeralProjectId();
+          setActiveProject(null);
+        });
+      },
+    }),
+    [projects, saveQueue],
+  );
+
+  const panelProjects: ProjectsController = useMemo(() => {
+    if (!qaMode) return managedProjects;
+    return {
+      ...managedProjects,
       projects: [
         ...qaProjects.map((item) => ({
           id: item.id,
@@ -1156,7 +1236,29 @@ function WorkspaceApp({
         return row;
       },
     } as ProjectsController;
-  }, [language, pins.length, projects, qaMode, qaProjects, takeaways.length]);
+  }, [language, managedProjects, pins.length, projects, qaMode, qaProjects, takeaways.length]);
+
+  const handlePanelOpenProject = useCallback((id: string) => {
+    void openProjectRef.current(id);
+  }, []);
+  const handleSendToPartner = useCallback((message: string) => {
+    void sendUserMessageRef.current(message);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+  const liveStatus = useMemo<LiveSyncStatus | null>(() => {
+    if (stage !== 'live') return null;
+    return {
+      interim: muted ? '' : speechInterim,
+      thinking: partnerThinking,
+      label: partnerThinking
+        ? t.thinking
+        : partnerSpeaking
+          ? t.speaking
+          : speechListening
+            ? t.listening
+            : null,
+    };
+  }, [muted, partnerSpeaking, partnerThinking, speechInterim, speechListening, stage, t]);
 
   return (
     <div className={`app-shell ${stage === 'live' ? 'app-shell--live' : 'app-shell--studio'}`}>
@@ -1208,17 +1310,6 @@ function WorkspaceApp({
             onShareScreenAndStart={() => void beginLiveSession(true)}
             hasApiKey={hasApiKey}
             onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
-          />
-          <CoCreatorPanel
-            language={language}
-            projects={panelProjects}
-            projectId={activeProject?.id ?? null}
-            projectName={activeProject?.name ?? null}
-            restore={cocreatorRestore}
-            chatTurns={coCreatorChat}
-            initialState={activeProject?.cocreator ?? null}
-            onProjectState={handleProjectState}
-            onOpenProject={(id) => void handleOpenProject(id)}
           />
         </main>
       )}
@@ -1277,26 +1368,6 @@ function WorkspaceApp({
         />
       )}
 
-      {stage === 'live' && (
-        <div className="cocreator-live-host">
-          <CoCreatorPanel
-            language={language}
-            onSendToPartner={(msg) => {
-              void sendUserMessage(msg);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            projects={panelProjects}
-            projectId={activeProject?.id ?? null}
-            projectName={activeProject?.name ?? null}
-            restore={cocreatorRestore}
-            chatTurns={coCreatorChat}
-            initialState={activeProject?.cocreator ?? null}
-            onProjectState={handleProjectState}
-            onOpenProject={(id) => void handleOpenProject(id)}
-          />
-        </div>
-      )}
-
       {stage === 'post' && (
         <main className={`app-stage ${stageExiting ? 'app-stage--exiting' : 'app-stage--entering'}`}>
           <PostStage
@@ -1311,25 +1382,28 @@ function WorkspaceApp({
             recapLoading={recapLoading}
             recapError={recapError}
             onRetryRecap={handleRetryRecap}
-            onNewSession={handleNewSession}
+            onNewSession={() => void handleNewSession()}
             hasApiKey={hasApiKey}
             onOpenApiKeyModal={() => setApiKeyModalOpen(true)}
           />
-          <div className="cocreator-post-host">
-            <CoCreatorPanel
-              language={language}
-              projects={panelProjects}
-              projectId={activeProject?.id ?? null}
-              projectName={activeProject?.name ?? null}
-              restore={cocreatorRestore}
-              chatTurns={coCreatorChat}
-              initialState={activeProject?.cocreator ?? null}
-              onProjectState={handleProjectState}
-              onOpenProject={(id) => void handleOpenProject(id)}
-            />
-          </div>
         </main>
       )}
+
+      <div className={`cocreator-host cocreator-host--${stage}`}>
+        <CoCreatorPanel
+          key={panelSeed.key}
+          language={language}
+          onSendToPartner={stage === 'live' ? handleSendToPartner : undefined}
+          projects={panelProjects}
+          projectId={activeProject?.id ?? null}
+          projectName={activeProject?.name ?? null}
+          chatTurns={coCreatorChat}
+          liveStatus={liveStatus}
+          initialState={panelSeed.state}
+          onProjectState={handleProjectState}
+          onOpenProject={handlePanelOpenProject}
+        />
+      </div>
 
       <ApiKeyModal
         open={apiKeyModalOpen}
