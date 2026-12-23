@@ -43,6 +43,8 @@ export interface GeminiGenerateOptions {
   apiKey: string;
   prompt: string;
   system?: string;
+  /** Inline picture sent with the prompt; `data` is plain base64. */
+  image?: { mimeType: string; data: string };
   json?: boolean;
   temperature?: number;
   maxOutputTokens?: number;
@@ -91,7 +93,7 @@ async function postGenerateContent(
   return { ok: res.ok, status: res.status, raw };
 }
 
-function classifyFailure(status: number, raw: string): GeminiRestError {
+function classifyFailure(status: number, raw: string, hasImage = false): GeminiRestError {
   const message = extractErrorMessage(raw);
   if (status === 404) {
     return new GeminiRestError(message || 'model not found', { status, modelMissing: true });
@@ -99,14 +101,24 @@ function classifyFailure(status: number, raw: string): GeminiRestError {
   const invalidKey =
     status === 401 ||
     status === 403 ||
-    status === 400 ||
+    // With a picture attached, a 400 may be about the picture: keep the user's key.
+    (status === 400 && !hasImage) ||
     INVALID_KEY_PATTERN.test(message);
   return new GeminiRestError(message || `Gemini REST HTTP ${status}`, { status, invalidKey });
 }
 
 function buildGeneratePayload(options: GeminiGenerateOptions): Record<string, unknown> {
+  const { image } = options;
   const payload: Record<string, unknown> = {
-    contents: [{ role: 'user', parts: [{ text: options.prompt.slice(0, 8000) }] }],
+    contents: [
+      {
+        role: 'user',
+        parts: [
+          ...(image ? [{ inlineData: { mimeType: image.mimeType, data: image.data } }] : []),
+          { text: options.prompt.slice(0, 8000) },
+        ],
+      },
+    ],
     generationConfig: {
       temperature: options.temperature ?? 0.8,
       maxOutputTokens: options.maxOutputTokens ?? 1024,
@@ -153,7 +165,7 @@ export async function generateGeminiText(options: GeminiGenerateOptions): Promis
   for (const model of GEMINI_TEXT_MODELS) {
     const result = await postGenerateContent(model, payload, options.apiKey, signal);
     if (result.ok) return readCandidateText(result.raw);
-    const error = classifyFailure(result.status, result.raw);
+    const error = classifyFailure(result.status, result.raw, Boolean(options.image));
     if (error.modelMissing) {
       lastError = error;
       continue;

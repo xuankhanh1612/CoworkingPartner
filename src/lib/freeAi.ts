@@ -11,6 +11,7 @@ import type { TranscriptEntry } from './captions.js';
 import { generateGeminiText, GeminiRestError } from './geminiRest.ts';
 import { getUserApiKey } from './userApiKey.ts';
 import { getLanguageInfo, normalizeLanguage, type LanguageCode } from './languages.js';
+import { screenPromptLine, withVisibleScreen, type Screenshot } from './screenVision.ts';
 import type { FocusId } from './voices.js';
 
 export const FREE_AI_ENDPOINT = 'https://text.pollinations.ai';
@@ -110,9 +111,6 @@ export function buildPartnerSystemPrompt(
       slides: 'Tập trung góp ý cấu trúc bài trình bày, độ súc tích và cách kể chuyện.',
       brainstorm: 'Tập trung gợi mở ý tưởng mới, đặt câu hỏi ngắn và mở rộng góc nhìn.',
     };
-    const screenVi = hasScreen
-      ? 'Người dùng đang chia sẻ màn hình trong phòng làm việc.'
-      : 'Người dùng đang trò chuyện bằng giọng nói hoặc văn bản.';
     const contextVi = coCreatorContext
       ? `Bối cảnh đang làm việc trong không gian Co-Creator (hãy bám sát brief, câu trả lời làm rõ và tư vấn này): ${coCreatorContext}`
       : '';
@@ -122,7 +120,7 @@ export function buildPartnerSystemPrompt(
       'Bắt đầu mỗi câu trả lời bằng đúng một thẻ cảm xúc: [happy], [sad], [angry], [surprised], [relaxed] hoặc [neutral].',
       'Không dùng ký hiệu Markdown hay dấu đầu dòng.',
       focusVi[focus],
-      screenVi,
+      screenPromptLine(code, hasScreen),
       contextVi,
     ].filter(Boolean).join(' ');
   }
@@ -133,9 +131,6 @@ export function buildPartnerSystemPrompt(
       slides: '構成、簡潔さ、ストーリーテリングを中心にフィードバックしてください。',
       brainstorm: '新しいアイデアの提案、短い問いかけ、視点の拡張を行ってください。',
     };
-    const screenJa = hasScreen
-      ? 'ユーザーは画面を共有しながら作業しています。'
-      : 'ユーザーは音声またはテキストで会話しています。';
     const contextJa = coCreatorContext
       ? `Co-Creator ワークスペースの作業文脈（ブリーフ・確認回答・アドバイスに沿って答えてください）: ${coCreatorContext}`
       : '';
@@ -145,14 +140,10 @@ export function buildPartnerSystemPrompt(
       '返答の先頭に必ず感情タグ [happy] [sad] [angry] [surprised] [relaxed] [neutral] のどれかを1つだけ付けてください。',
       'Markdownや箇条書き記号は使わないでください。',
       focusJa[focus],
-      screenJa,
+      screenPromptLine(code, hasScreen),
       contextJa,
     ].filter(Boolean).join(' ');
   }
-
-  const screenEn = hasScreen
-    ? 'The user is sharing their workspace screen.'
-    : 'The user is chatting via voice or text.';
 
   const contextEn = coCreatorContext
     ? `Shared Co-Creator workspace context (stay aligned with this brief, answers and advice): ${coCreatorContext}`
@@ -163,7 +154,7 @@ export function buildPartnerSystemPrompt(
     'Start every reply with exactly one emotion tag: [happy], [sad], [angry], [surprised], [relaxed], or [neutral].',
     'Do not use markdown or bullet points.',
     focusEn[focus],
-    screenEn,
+    screenPromptLine(code, hasScreen),
     contextEn,
   ].filter(Boolean).join(' ');
 }
@@ -376,8 +367,10 @@ export async function freeAiChatReply(params: {
   input: string;
   language: LanguageCode;
   signal?: AbortSignal;
+  /** Current screen frame. Only ever sent to Google, with the user's own key. */
+  screenshot?: Screenshot;
 }): Promise<FreeAiReply> {
-  const { system, history, input, language, signal } = params;
+  const { system, history, input, language, signal, screenshot } = params;
   const turns = history
     .slice(-6)
     .map((turn) => `${turn.role === 'user' ? 'User' : 'Assistant'}: ${turn.text}`)
@@ -391,7 +384,13 @@ export async function freeAiChatReply(params: {
   // 1. Smarter mode: the user's own Gemini key answers first.
   if (apiKey) {
     try {
-      const raw = await generateGeminiText({ apiKey, prompt, system, signal });
+      const raw = await generateGeminiText({
+        apiKey,
+        prompt,
+        system: screenshot ? withVisibleScreen(system, language) : system,
+        image: screenshot,
+        signal,
+      });
       const parsed = parseEmotionTaggedReply(raw);
       return { ...parsed, engine: 'gemini-key' };
     } catch (err) {
@@ -399,7 +398,8 @@ export async function freeAiChatReply(params: {
       if (err instanceof GeminiRestError && err.invalidKey) {
         throw new Error(`GEMINI_KEY_INVALID:${err.message}`);
       }
-      // Quota or transient failure: fall back to keyless AI below.
+      // Quota or transient failure: fall back to keyless AI below, which gets
+      // neither the screenshot nor a prompt claiming to see it.
     }
   }
 

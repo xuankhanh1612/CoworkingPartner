@@ -7,6 +7,7 @@
 // Zero API key prompts — uses free AI recap badge and keeps 24-language support.
 
 import React, { useEffect, useRef, useState } from 'react';
+import type { TranscriptEntry } from '../lib/captions.js';
 import type { TranslationCatalog } from '../lib/avatarI18n.ts';
 import { FREE_AI_LABEL } from '../lib/freeAi.ts';
 import { sanitizeHttpUrl, type GroundingSource } from '../lib/grounding.js';
@@ -18,9 +19,11 @@ import {
   formatRecapMeta,
   type PinnedFrame,
 } from '../lib/recapMarkdown.js';
+import type { SessionMarker } from '../lib/sessionTimeline.ts';
 import { CropMarks } from './CropMarks.tsx';
 import { CheckIcon, CloseIcon, CopyIcon, CoWorkingIcon, DownloadIcon, KeyIcon } from './Icons.tsx';
 import { LanguageToggle } from './LanguageToggle.tsx';
+import { SessionTimeline } from './SessionTimeline.tsx';
 
 export interface PostStageProps {
   t: TranslationCatalog;
@@ -37,6 +40,8 @@ export interface PostStageProps {
   onNewSession: () => void;
   hasApiKey: boolean;
   onOpenApiKeyModal: () => void;
+  transcript: TranscriptEntry[];
+  markers: SessionMarker[];
 }
 
 export function PostStage({
@@ -54,6 +59,8 @@ export function PostStage({
   onNewSession,
   hasApiKey,
   onOpenApiKeyModal,
+  transcript,
+  markers,
 }: PostStageProps) {
   const base = getTranslations(language);
   const [copied, setCopied] = useState(false);
@@ -195,6 +202,16 @@ export function PostStage({
             {t.recapBadge} {hasApiKey ? t.keyModalTitleConnected : FREE_AI_LABEL}
           </span>
         </div>
+
+        <SessionTimeline
+          language={language}
+          durationSec={durationSec}
+          transcript={transcript}
+          pins={pins}
+          markers={markers}
+        />
+
+        <div className="post-divider" />
 
         <div className="post-section">
           <h2 className="post-section-heading">{t.savedSnapshots}</h2>
