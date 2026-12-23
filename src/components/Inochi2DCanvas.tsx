@@ -118,6 +118,8 @@ export function Inochi2DCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const controllerRef = useRef<InochiController | null>(null);
   const onStateRef = useRef(onStateChange);
+  const cameraScaleRef = useRef(cameraScale);
+  cameraScaleRef.current = cameraScale;
   onStateRef.current = onStateChange;
 
   const liveRef = useRef({ speaking, thinking, expression, getVoiceLevel, getTrackingFrame });
@@ -182,7 +184,7 @@ export function Inochi2DCanvas({
         }
 
         void Promise.resolve(
-          created.setCameraTransform(DEFAULT_CAMERA_X, DEFAULT_CAMERA_Y, cameraScale),
+          created.setCameraTransform(DEFAULT_CAMERA_X, DEFAULT_CAMERA_Y, cameraScaleRef.current),
         );
 
         if (motionUrl && modelMeta && typeof created.configureAnimationGroups === 'function') {
@@ -288,7 +290,17 @@ export function Inochi2DCanvas({
         void Promise.resolve(ctrl.unmount());
       }
     };
-  }, [modelUrl, motionUrl, cameraScale]);
+  }, [modelUrl, motionUrl]);
+
+  // Framing follows the layout without reloading the model.
+  useEffect(() => {
+    const ctrl = controllerRef.current;
+    if (!ctrl) return;
+    // Still loading: the load itself applies the latest scale.
+    void Promise.resolve()
+      .then(() => ctrl.setCameraTransform(DEFAULT_CAMERA_X, DEFAULT_CAMERA_Y, cameraScale))
+      .catch(() => undefined);
+  }, [cameraScale]);
 
   // Apply expression preset / emotion animation when expression / speaking / thinking changes
   useEffect(() => {

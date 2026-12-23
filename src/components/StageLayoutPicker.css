@@ -1,0 +1,188 @@
+/* Layout chooser and the arrangements it switches between. The avatars and the
+   shared screen stay the same elements in every layout; only styles change. */
+.stage-layout-picker {
+  align-self: flex-end;
+  display: flex;
+  max-width: 100%;
+  margin-bottom: var(--s-3);
+  padding: var(--space-3xs);
+  gap: var(--space-3xs);
+  border-radius: var(--radius);
+  background-color: var(--surface-pill);
+}
+
+.stage-layout-btn {
+  min-width: 0;
+  height: 32px;
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-inner);
+  background-color: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.stage-layout-btn:hover {
+  background-color: var(--surface-pill-hover);
+}
+
+.stage-layout-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.stage-layout-btn--active {
+  background-color: var(--accent-tint-strong);
+  color: var(--accent);
+}
+
+/* Big Miko */
+.live-layout--miko .live-dual-avatars {
+  grid-template-columns: minmax(0, 1fr) 232px;
+}
+
+.live-layout--miko .partner-avatar .avatar-frame-wrap .avatar-viewport,
+.live-layout--miko .partner-avatar .avatar-off-card.avatar-off-card {
+  aspect-ratio: auto;
+  height: clamp(280px, calc(100dvh - 430px), 480px);
+  min-height: 0;
+  max-height: none;
+}
+
+.live-layout--miko .avatar-studio--companion .avatar-frame-wrap .avatar-viewport {
+  aspect-ratio: 4 / 3;
+  min-height: 0;
+  max-height: 200px;
+}
+
+/* Four expression buttons per row do not fit in the narrow column. */
+.live-layout--miko .avatar-studio--companion .avatar-expressions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.live-layout--miko.live-visual-row--split-dual {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.live-layout--miko .live-screen-avatars-stack .partner-avatar .avatar-frame-wrap .avatar-viewport {
+  height: clamp(260px, calc(100dvh - 480px), 420px);
+}
+
+/* Big screen: the shared screen takes the full width, avatars become small tiles. */
+.live-layout--screen.live-visual-row--split-dual {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-3);
+}
+
+.live-layout--screen .live-screen-avatars-stack {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-3);
+}
+
+.live-layout--screen .live-screen-avatars-stack > .avatar-studio,
+.live-layout--miko .live-screen-avatars-stack > .avatar-studio--companion {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  grid-template-rows: auto auto 1fr;
+  align-content: start;
+  gap: var(--s-1) var(--s-3);
+}
+
+.live-layout--screen .live-screen-avatars-stack > .avatar-studio > *,
+.live-layout--miko .live-screen-avatars-stack > .avatar-studio--companion > * {
+  grid-column: 2;
+}
+
+.live-layout--screen .live-screen-avatars-stack .avatar-frame-wrap,
+.live-layout--screen .live-screen-avatars-stack .avatar-off-card,
+.live-layout--miko .live-screen-avatars-stack .avatar-studio--companion .avatar-frame-wrap,
+.live-layout--miko .live-screen-avatars-stack .avatar-studio--companion .avatar-off-card {
+  align-self: start;
+  grid-column: 1;
+  grid-row: 1 / span 3;
+}
+
+.live-layout--screen .live-screen-avatars-stack .avatar-frame-wrap .avatar-viewport,
+.live-layout--screen .live-screen-avatars-stack .avatar-studio .avatar-off-card {
+  aspect-ratio: 4 / 3;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+  padding: 0;
+}
+
+.live-layout--screen .avatar-quick-bar--compact {
+  justify-content: flex-start;
+}
+
+.live-layout--screen .avatar-expressions,
+.live-layout--miko .live-screen-avatars-stack .avatar-studio--companion .avatar-expressions {
+  display: none;
+}
+
+.live-layout--screen .avatar-studio--companion .avatar-cam-pip {
+  width: 48px;
+}
+
+@media (max-width: 64rem) {
+  .live-layout--miko.live-visual-row--split-dual {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .live-layout--miko .live-screen-avatars-stack {
+    grid-template-columns: minmax(0, 1fr) 200px;
+  }
+
+  .live-layout--miko .live-screen-avatars-stack > .avatar-studio--companion {
+    display: flex;
+  }
+}
+
+@media (max-width: 45rem) {
+  .live-layout--miko .live-dual-avatars,
+  .live-layout--miko .live-screen-avatars-stack {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .live-layout--miko .partner-avatar .avatar-frame-wrap .avatar-viewport,
+  .live-layout--miko .partner-avatar .avatar-off-card.avatar-off-card,
+  .live-layout--miko .live-screen-avatars-stack .partner-avatar .avatar-frame-wrap .avatar-viewport {
+    height: clamp(260px, 42dvh, 380px);
+  }
+
+  .live-layout--miko .avatar-studio--companion .avatar-frame-wrap {
+    width: 160px;
+    margin-inline: auto;
+  }
+
+  .live-layout--miko .avatar-studio--companion .avatar-expressions {
+    display: none;
+  }
+
+  .live-layout--screen .live-screen-avatars-stack > .avatar-studio {
+    display: flex;
+  }
+}
+
+@media (max-width: 40rem) {
+  .stage-layout-picker {
+    align-self: stretch;
+  }
+
+  .stage-layout-btn {
+    flex: 1 1 0;
+    height: 40px;
+    padding: 0 var(--space-2xs);
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .live-layout--screen .avatar-quick-bar--compact {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
