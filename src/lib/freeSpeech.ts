@@ -5,7 +5,9 @@
 // Free browser Web Speech TTS + STT + syllable lip-sync envelope supporting all 24 languages.
 
 import type { SpokenLine } from './echoGuard.ts';
+import { readConfidence } from './hearing.ts';
 import { normalizeLanguage, type LanguageCode } from './languages.js';
+import { toSpokenText } from './spokenText.ts';
 
 export const SPEECH_LANG: Record<LanguageCode, string> = {
   en: 'en-US',
@@ -85,14 +87,6 @@ export async function pickBestVoice(
     if (found) return found;
   }
   return matching[0];
-}
-
-function toSpokenText(text: string): string {
-  return text
-    .replace(/^\s*\[[a-z]+\]\s*/i, '')
-    .replace(/[*_`#>~]+/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
 }
 
 export function isWebSpeechTtsAvailable(): boolean {
@@ -272,7 +266,7 @@ interface SpeechRecognitionEventLike {
     length: number;
     [index: number]: {
       isFinal: boolean;
-      [index: number]: { transcript: string };
+      [index: number]: { transcript: string; confidence?: number };
     };
   };
 }
@@ -316,12 +310,12 @@ export class FreeSpeechRecognizer {
   /** When the phrase being recognised was first heard; 0 between phrases. */
   private phraseStartedAt = 0;
   private onInterim: (text: string, heardFrom: number) => void;
-  private onFinal: (text: string, heardFrom: number) => void;
+  private onFinal: (text: string, heardFrom: number, confidence?: number) => void;
   private onState: (listening: boolean, error?: string) => void;
 
   constructor(callbacks: {
     onInterim: (text: string, heardFrom: number) => void;
-    onFinal: (text: string, heardFrom: number) => void;
+    onFinal: (text: string, heardFrom: number, confidence?: number) => void;
     onState: (listening: boolean, error?: string) => void;
   }) {
     this.onInterim = callbacks.onInterim;
@@ -365,11 +359,14 @@ export class FreeSpeechRecognizer {
     rec.onresult = (event) => {
       let interim = '';
       let finalText = '';
+      const scores: number[] = [];
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const res = event.results[i];
         const phrase = res?.[0]?.transcript || '';
         if (res.isFinal) {
           finalText += phrase;
+          const score = readConfidence(res[0]?.confidence);
+          if (score !== undefined) scores.push(score);
         } else {
           interim += phrase;
         }
@@ -381,7 +378,11 @@ export class FreeSpeechRecognizer {
       if (finalText.trim()) {
         this.phraseStartedAt = interim.trim() ? performance.now() : 0;
         this.onInterim('', heardFrom);
-        this.onFinal(finalText.trim(), heardFrom);
+        this.onFinal(
+          finalText.trim(),
+          heardFrom,
+          scores.length > 0 ? Math.min(...scores) : undefined,
+        );
       }
     };
 

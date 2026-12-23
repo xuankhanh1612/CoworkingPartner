@@ -20,7 +20,7 @@ interface Word {
   end: number;
 }
 
-function splitWords(text: string): Word[] {
+export function splitWords(text: string): Word[] {
   const words: Word[] = [];
   const add = (raw: string, start: number) =>
     words.push({ key: raw.normalize('NFC').toLowerCase(), start, end: start + raw.length });

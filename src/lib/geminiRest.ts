@@ -6,6 +6,8 @@
 // optionally pastes their own Gemini API key to switch to smarter replies.
 // Falls back across known text models when one is unavailable.
 
+import { clipMiddle, MAX_GEMINI_PROMPT_CHARS } from './promptBudget.ts';
+
 export const GEMINI_REST_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 export const GEMINI_REST_TIMEOUT_MS = 30_000;
 
@@ -99,14 +101,13 @@ function classifyFailure(status: number, raw: string): GeminiRestError {
   const invalidKey =
     status === 401 ||
     status === 403 ||
-    status === 400 ||
     INVALID_KEY_PATTERN.test(message);
   return new GeminiRestError(message || `Gemini REST HTTP ${status}`, { status, invalidKey });
 }
 
 function buildGeneratePayload(options: GeminiGenerateOptions): Record<string, unknown> {
   const payload: Record<string, unknown> = {
-    contents: [{ role: 'user', parts: [{ text: options.prompt.slice(0, 8000) }] }],
+    contents: [{ role: 'user', parts: [{ text: clipMiddle(options.prompt, MAX_GEMINI_PROMPT_CHARS) }] }],
     generationConfig: {
       temperature: options.temperature ?? 0.8,
       maxOutputTokens: options.maxOutputTokens ?? 1024,

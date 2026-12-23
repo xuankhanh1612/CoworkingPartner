@@ -285,7 +285,7 @@ export function appendCoCreatorChatTurn(
   turn: CoCreatorChatTurn,
   limit = CO_CREATOR_CHAT_LIMIT,
 ): CoCreatorChatTurn[] {
-  const text = sanitizeNoCryptoText(turn.text || '').trim().slice(0, 600);
+  const text = sanitizeNoCryptoText(turn.text || '').trim().slice(0, 2000);
   if (!text) return turns;
   return [...turns, { ...(turn.id ? { id: turn.id } : null), role: turn.role, text }].slice(-limit);
 }

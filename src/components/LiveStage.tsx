@@ -69,6 +69,8 @@ export interface LiveStageProps {
   speechInterim: string;
   speechSupported: boolean;
   onSendText: (text: string) => void;
+  /** Replace the user's latest message when it was misheard. */
+  onFixHeard?: (rowId: number, text: string) => void;
   stageClassName: string;
   screenStream: MediaStream | null;
   hasScreen: boolean;
@@ -123,6 +125,7 @@ export function LiveStage({
   speechInterim,
   speechSupported,
   onSendText,
+  onFixHeard,
   stageClassName,
   screenStream,
   hasScreen,
@@ -487,6 +490,8 @@ export function LiveStage({
                 youLabel={t.you}
                 geminiLabel={t.gemini}
                 emptyText={t.captionsPlaceholder}
+                onFix={onFixHeard}
+                fixLabels={t}
               />
 
               {/* Free AI text & speech-to-text chat composer */}

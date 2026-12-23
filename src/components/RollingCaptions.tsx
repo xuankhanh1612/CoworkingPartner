@@ -20,6 +20,9 @@ interface RollingCaptionsProps {
   youLabel?: string;
   geminiLabel?: string;
   emptyText?: string;
+  /** Lets the user correct their latest row when it was misheard. */
+  onFix?: (rowId: number, text: string) => void;
+  fixLabels?: { fixHeard: string; fixHeardSend: string };
 }
 
 interface SingleCaptionRowProps {
@@ -28,6 +31,8 @@ interface SingleCaptionRowProps {
   isExiting?: boolean;
   speakerGeminiLabel: string;
   speakerYouLabel: string;
+  onFix?: (rowId: number, text: string) => void;
+  fixLabels?: { fixHeard: string; fixHeardSend: string };
 }
 
 function SingleCaptionRow({
@@ -36,7 +41,11 @@ function SingleCaptionRow({
   isExiting = false,
   speakerGeminiLabel,
   speakerYouLabel,
+  onFix,
+  fixLabels,
 }: SingleCaptionRowProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const draftBasisRef = useRef('');
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const trackRef = useRef<HTMLSpanElement | null>(null);
   const [overflowing, setOverflowing] = useState(false);
@@ -54,7 +63,7 @@ function SingleCaptionRow({
     const observer = new ResizeObserver(checkOverflow);
     observer.observe(viewportRef.current);
     return () => observer.disconnect();
-  }, [row.text]);
+  }, [row.text, draft === null]);
 
   const speakerLabel = row.speaker === 'gemini' ? speakerGeminiLabel : speakerYouLabel;
   const speakerClass = row.speaker === 'gemini' ? 'caption-speaker--gemini' : 'caption-speaker--you';
@@ -64,6 +73,34 @@ function SingleCaptionRow({
       className={`caption-row ${isOldestOfThree ? 'caption-row--older' : ''} ${isExiting ? 'caption-row--exiting' : ''}`}
     >
       <span className={`caption-speaker ${speakerClass}`}>{speakerLabel}</span>
+      {draft !== null && fixLabels ? (
+        <form
+          className="caption-fix"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const text = draft.trim();
+            setDraft(null);
+            if (!text || text === draftBasisRef.current) return;
+            // Keep what was added to the row while it was being corrected.
+            const added = row.text.slice(draftBasisRef.current.length);
+            onFix?.(row.id, text + added);
+          }}
+        >
+          <input
+            autoFocus
+            className="caption-fix-input"
+            aria-label={fixLabels.fixHeard}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setDraft(null);
+            }}
+          />
+          <button type="submit" className="caption-fix-btn">
+            {fixLabels.fixHeardSend}
+          </button>
+        </form>
+      ) : (
       <div
         ref={viewportRef}
         className={`caption-text-viewport ${overflowing ? 'caption-text-viewport--overflow' : ''}`}
@@ -80,6 +117,19 @@ function SingleCaptionRow({
           )}
         </span>
       </div>
+      )}
+      {onFix && fixLabels && draft === null && (
+        <button
+          type="button"
+          className="caption-fix-btn"
+          onClick={() => {
+            draftBasisRef.current = row.text;
+            setDraft(row.text);
+          }}
+        >
+          {fixLabels.fixHeard}
+        </button>
+      )}
     </div>
   );
 }
@@ -93,6 +143,8 @@ export function RollingCaptions({
   youLabel,
   geminiLabel,
   emptyText,
+  onFix,
+  fixLabels,
 }: RollingCaptionsProps) {
   const t = getTranslations(language);
   const resolvedYou = youLabel ?? t.speakerYou;
@@ -100,6 +152,7 @@ export function RollingCaptions({
   const resolvedEmpty = emptyText ?? t.captionsEmpty;
 
   const visibleRows = rows.slice(-3);
+  const fixableId = visibleRows.findLast((row) => row.speaker === 'you')?.id;
   const topRow = visibleRows[0] ?? null;
   const lastRow = visibleRows.length > 0 ? visibleRows[visibleRows.length - 1] : null;
   const topRowId = topRow ? topRow.id : null;
@@ -182,6 +235,8 @@ export function RollingCaptions({
                 isOldestOfThree={visibleRows.length === 3 && idx === 0}
                 speakerGeminiLabel={resolvedGemini}
                 speakerYouLabel={resolvedYou}
+                onFix={row.id === fixableId ? onFix : undefined}
+                fixLabels={fixLabels}
               />
             ))}
           </>
